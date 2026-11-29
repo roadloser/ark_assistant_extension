@@ -1409,6 +1409,7 @@ test('夜间已回原岗的 deferred 记录不阻塞自动整理房间', async (
     incidentSnapshot: [{ residentId: 1, status: 'deferred', incidentRoomType: 'door', incidentKind: 'raiders' }] },
   location: { origin: 'https://game.arkengine.me', pathname: '/shelter' },
   fetch() { requests++; throw new Error('已进入读取阶段'); } });
+  vm.runInContext(fs.readFileSync(path.join(root, 'workforce/room-execution.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(root, 'workforce/room-runner.js'), 'utf8'), context);
   await settle();
   assert.equal(requests, 1);

@@ -185,7 +185,10 @@ organize.addEventListener('click', async () => {
   status.textContent = '正在检查房间并规划整理顺序…';
   try {
     await chrome.scripting.executeScript({ target: { tabId }, args: [roomOrder], func: order => { globalThis.__fengbaoRoomOrder = order; } });
-    await chrome.scripting.executeScript({ target: { tabId }, files: ['workforce/room-planner.js', 'workforce/room-runner.js'] });
+    await chrome.scripting.executeScript({ target: { tabId }, files: [
+      'workforce/room-planner.js', 'workforce/room-destinations.js', 'workforce/room-moves.js',
+      'workforce/room-execution.js', 'workforce/room-runner.js'
+    ] });
     submitting = false;
     await refresh();
   } catch (error) { submitting = false; showError(error); }

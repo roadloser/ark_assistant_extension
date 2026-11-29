@@ -5,6 +5,8 @@ const vm = require('node:vm');
 const { test } = require('node:test');
 const context = vm.createContext({});
 vm.runInContext(readFileSync(join(__dirname, 'room-planner.js'), 'utf8'), context);
+vm.runInContext(readFileSync(join(__dirname, 'room-destinations.js'), 'utf8'), context);
+vm.runInContext(readFileSync(join(__dirname, 'room-moves.js'), 'utf8'), context);
 const room = (id, type, floor, col, extra = {}) => ({ id, type, floor, col, level: 1, width: 1, builtAt: 0, upgradeAt: null, incident: null, craft: null, ...extra });
 const state = () => ({ serverTime: 1000, state: { depth: 2, residents: [], rooms: [room(1, 'elevator', 1, 1), room(2, 'elevator', 2, 1), room(3, 'power', 1, 2), room(4, 'storage', 2, 2)] } });
 
@@ -51,12 +53,12 @@ test('夜间冻结的大门掠夺者不阻塞房间整理，其他事件和白�
   assert.throws(() => context.planShelterRooms(daytime), /正在事件/);
 });
 
-test('六格合并房间可以参与整理，并恢复为六格合并', () => {
+test('已经到位的六格房间保持整间', () => {
   const view = { serverTime: 1000, state: { depth: 2, residents: [], rooms: [
     room(1, 'elevator', 1, 1), room(2, 'elevator', 2, 1),
     room(3, 'power', 1, 2, { width: 6 }), room(4, 'storage', 2, 2)
   ] } };
   const plan = context.planShelterRooms(view);
   assert.ok(plan.rooms.some(item => item.type === 'power' && item.width === 6));
-  assert.ok(plan.steps.length > 0);
+  assert.equal(plan.steps.length, 0);
 });
