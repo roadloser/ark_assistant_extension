@@ -2169,7 +2169,7 @@ function startShelterAuto(intervalSeconds, recallEvents, dismissEnabled, dismiss
     function trainingRoom(resident) {
       return view.state.rooms.filter(room => room.type === 'training' && room.builtAt <= view.serverTime &&
           room.upgradeAt === null && !room.unpowered && !room.incident && keys.includes(room.trainStat) && (room.trainStat !== 'cha' || trainingOptions.trainCharisma) && (room.trainStat !== 'lck' || trainingOptions.trainLuck) &&
-          occupied(room.id) < room.width * 2 && resident.stats[room.trainStat] < 10)
+          occupied(room.id) < room.width * 2 && resident.stats[room.trainStat] < 10 && total(resident) >= trainingOptions.minTrainingTotal)
         .sort((left, right) => resident.stats[right.trainStat] - resident.stats[left.trainStat] ||
           right.level - left.level || right.width - left.width || left.floor - right.floor || left.id - right.id)[0] ?? null;
     }
@@ -2180,7 +2180,8 @@ function startShelterAuto(intervalSeconds, recallEvents, dismissEnabled, dismiss
     const pairing = new Set(task.autoPairs.flatMap(pair => pair.ids));
     const questTeams = questTeamIds();
     const children = view.state.residents.filter(resident =>
-      !assigned.has(resident.id) && resident.deadAt === null && resident.away === null && resident.adultAt <= view.serverTime &&
+      (!assigned.has(resident.id) || view.state.rooms.find(room => room.id === resident.roomId)?.type === 'training' && total(resident) < trainingOptions.minTrainingTotal) &&
+      resident.deadAt === null && resident.away === null && resident.adultAt <= view.serverTime &&
       resident.parents.length === 2 && resident.parents.every(id => living.has(id)) &&
       // 等待再次派出的探险归来者留在门外，不安排岗位。
       !task.pendingDispatch[resident.id] &&
@@ -2195,16 +2196,29 @@ function startShelterAuto(intervalSeconds, recallEvents, dismissEnabled, dismiss
     for (const member of children) {
       if (stopped()) return;
       const resident = view.state.residents.find(item => item.id === member.id);
-      if (!resident || assigned.has(resident.id) || resident.deadAt !== null || resident.away !== null ||
+      const currentRoom = resident && view.state.rooms.find(item => item.id === resident.roomId);
+      const belowThresholdTraining = currentRoom?.type === 'training' && resident && total(resident) < trainingOptions.minTrainingTotal;
+      if (!resident || assigned.has(resident.id) && !belowThresholdTraining || resident.deadAt !== null || resident.away !== null ||
           resident.adultAt > view.serverTime) continue;
       const sum = total(resident);
-      const currentRoom = view.state.rooms.find(item => item.id === resident.roomId);
       // 大门值守居民留在原地，不被成年子代安排流程调去训练或生产。
       if (currentRoom?.type === 'door') continue;
+      if (currentRoom?.type === 'training' && sum < trainingOptions.minTrainingTotal) {
+        const job = chooseProductionRoom(resident);
+        const roomId = job?.id ?? null;
+        if (!await act({ type: 'assign', residentId: resident.id, roomId })) return;
+        if (view.state.residents.find(item => item.id === resident.id)?.roomId !== roomId) throw new Error('低属性居民转生产岗位结果未确认');
+        if (!assigned.has(resident.id)) task.autoAssigned.push(resident.id);
+        assigned.add(resident.id);
+        log(job
+          ? `自动训练：${resident.name}#${resident.id} 属性总和 ${sum} 低于门槛 ${trainingOptions.minTrainingTotal}，转到 ${job.floor} 层${roomLabels[job.type] ?? job.type}（房间 ${job.id}）。`
+          : `自动训练：${resident.name}#${resident.id} 属性总和 ${sum} 低于门槛 ${trainingOptions.minTrainingTotal}，暂无生产空位，先到门外休息区等待。`);
+        continue;
+      }
       if (currentRoom?.type === 'training' && sum < 70 && resident.stats[currentRoom.trainStat] < 10) continue;
       if (currentRoom && currentRoom.type !== 'training' && !['quarters', 'storage', 'door', 'elevator'].includes(currentRoom.type)) {
         // 已在生产岗位且未满 70 的成年子代，有空训练位时转去训练；否则保持岗位。
-        const training = sum < 70 ? trainingRoom(resident) : null;
+        const training = sum >= trainingOptions.minTrainingTotal && sum < 70 ? trainingRoom(resident) : null;
         if (training) {
           if (!await act({ type: 'assign', residentId: resident.id, roomId: training.id })) return;
           if (view.state.residents.find(item => item.id === resident.id)?.roomId !== training.id) throw new Error('训练安排结果未确认');
@@ -2215,7 +2229,7 @@ function startShelterAuto(intervalSeconds, recallEvents, dismissEnabled, dismiss
         assigned.add(resident.id);
         continue;
       }
-      if (sum < 70) {
+      if (sum >= trainingOptions.minTrainingTotal && sum < 70) {
         const room = trainingRoom(resident);
         if (room) {
           if (!await act({ type: 'assign', residentId: resident.id, roomId: room.id })) return;

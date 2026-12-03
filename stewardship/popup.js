@@ -23,12 +23,14 @@ const populationMinIdle = document.querySelector('#population-min-idle');
 const godEnabled = document.querySelector('#god-enabled');
 const trainCharisma = document.querySelector('#train-charisma');
 const trainLuck = document.querySelector('#train-luck');
-const trainingInputs = [trainCharisma, trainLuck];
-const trainingOptions = () => ({ trainCharisma: trainCharisma.checked, trainLuck: trainLuck.checked });
+const minTrainingTotal = document.querySelector('#min-training-total');
+const trainingInputs = [trainCharisma, trainLuck, minTrainingTotal];
+const trainingOptions = () => ({ trainCharisma: trainCharisma.checked, trainLuck: trainLuck.checked, minTrainingTotal: Number(minTrainingTotal.value) });
 try {
   const saved = JSON.parse(localStorage.getItem('fengbao-auto-training') || localStorage.getItem('fengbao-workforce-options') || '{}');
   trainCharisma.checked = saved.trainCharisma === true;
   trainLuck.checked = saved.trainLuck === true;
+  minTrainingTotal.value = Number.isInteger(saved.minTrainingTotal) && saved.minTrainingTotal >= 1 && saved.minTrainingTotal <= 70 ? saved.minTrainingTotal : 40;
 } catch { /* 不可读时保留默认值。 */ }
 for (const input of trainingInputs) input.addEventListener('change', () => {
   try { localStorage.setItem('fengbao-auto-training', JSON.stringify(trainingOptions())); } catch {}
@@ -307,6 +309,7 @@ async function refresh() {
   if (running) {
     trainCharisma.checked = task.trainingOptions?.trainCharisma === true;
     trainLuck.checked = task.trainingOptions?.trainLuck === true;
+    minTrainingTotal.value = task.trainingOptions?.minTrainingTotal ?? 40;
     interval.value = task.intervalSeconds; recall.value = task.recallEvents;
     rescueEnabled.checked = task.rescueEnabled; rescueAuto.checked = task.rescueMode === 'auto'; rescueWorkers.checked = task.rescueMode === 'workers'; rescueCount.value = task.rescueCount;
     dismissNewcomers.checked = task.dismissEnabled || task.dismissStatEnabled;

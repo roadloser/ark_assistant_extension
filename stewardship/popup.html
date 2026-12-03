@@ -141,16 +141,17 @@
         <p class="note" id="target-note">目标建造从最早只有电梯的空楼层开始，按格连续建到指定数量；每层最多 6 格，相邻同类同级会自动合并（最宽 6 格）。目标完成前暂停房间升级；施工位都占用时，等任意一个空出就继续建造；事件处理中也继续建造。目标进度保存在扩展本地，重新开启托管会接着建。</p>
       </section>
     </details>
-    <div class="actions"><button id="toggle" disabled>开启</button></div>
-  </form>
-  <details class="feature">
+  <details class="feature" open>
     <summary>训练偏好</summary>
     <section class="feature-options">
       <label><input id="train-charisma" type="checkbox">允许魅力训练</label>
       <label><input id="train-luck" type="checkbox">允许幸运训练</label>
-      <p class="hint">造神、子代和新人训练均使用这些选项；自动生育按双方每项基础属性合计至少 19 筛选。手动一键安排仍有独立的训练室重排选项。</p>
+      <label for="min-training-total">训练最低基础属性总和<input id="min-training-total" type="number" min="1" max="70" step="1" value="40" required></label>
+      <p class="hint">低于门槛的居民安排到生产岗位；达到门槛后按现有训练逻辑处理。此门槛也供一键安排使用。只计算七项基础属性，不含装备。</p>
     </section>
   </details>
+    <div class="actions"><button id="toggle" disabled>开启</button></div>
+  </form>
   <div class="actions"><button id="return-parents" type="button" disabled>结束自动配对并归岗</button></div>
   <p id="status" role="status" aria-live="polite">正在连接页面…</p>
   <ul id="return-records" aria-label="托管归岗记录"></ul>

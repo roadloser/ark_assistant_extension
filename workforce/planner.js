@@ -24,7 +24,10 @@ function workforceResourceAmount(state, key) {
   return null;
 }
 function workforceOptions(options = {}) {
-  const result = { strategy: 'production', trainCharisma: false, trainLuck: false, reassignTraining: false, ...options };
+  const result = { strategy: 'production', trainCharisma: false, trainLuck: false, reassignTraining: false, minTrainingTotal: 40, ...options };
+  if (!Number.isInteger(result.minTrainingTotal) || result.minTrainingTotal < 1 || result.minTrainingTotal > 70) {
+    throw new Error('训练总属性门槛必须为 1–70 的整数');
+  }
   if (!['production', 'highest'].includes(result.strategy) ||
       !['trainCharisma', 'trainLuck', 'reassignTraining'].every(key => typeof result[key] === 'boolean')) {
     throw new Error('居民安排选项无效');
@@ -143,7 +146,7 @@ function workforceModel(view, options = {}) {
       borrowedIds.has(resident.id) ? coordination.quests.has(resident.id) ? '本周任务小队' : '临时配对或救援，保留归岗记录' :
       workforceIncidentBlocksAutomation(room, view) ? '所在房间正在处理事件' : room?.type === 'door' && guardRequired ? '大门守卫' :
       ['armory', 'tailor'].includes(room?.type) && room.craft ? '正在制作装备的工坊居民' :
-      room?.type === 'training' && !options.reassignTraining ? '保留原训练安排' :
+      room?.type === 'training' && !options.reassignTraining && workforceBaseAttributeTotal(resident) >= options.minTrainingTotal ? '保留原训练安排' :
       room?.type === 'quarters' && !(resident.familyCooldownUntil > now) ? '宿舍居民（未处于家庭冷却）' : '';
     if (reason) excluded.push({ id: resident.id, name: resident.name, reason });
     return !reason;
@@ -320,7 +323,12 @@ function workforceModel(view, options = {}) {
     doorGuardRequired: guardRequired, happinessPerk, moodProfile, moodFactor, radioRoom, radioRoomIds, radioUsable, atHomeResidents, roomById, now };
 }
 
+function workforceBaseAttributeTotal(resident) {
+  return ['str', 'per', 'end', 'cha', 'int', 'agi', 'lck'].reduce((sum, key) => sum + resident.stats[key], 0);
+}
+
 function workforceTrainingAllowed(resident, room, options) {
+  if (workforceBaseAttributeTotal(resident) < options.minTrainingTotal) return false;
   const keys = ['str', 'per', 'end', 'int', 'agi', ...(options.trainCharisma ? ['cha'] : []), ...(options.trainLuck ? ['lck'] : [])];
   const highest = Math.max(...keys.map(key => resident.stats[key]));
   return keys.includes(room.trainStat) && resident.stats[room.trainStat] < 10 &&

@@ -8,6 +8,7 @@ function planShelterGod(view, excludedIds = new Set(), onlyFinishedTraining = fa
   const names = { power: '发电站', water: '净水站', diner: '餐厅', workshop: '零件工坊', medbay: '医务室', scrap: '废料回收站', radio: '电台', sorter: '垃圾分拣站' };
   const total = resident => keys.reduce((sum, key) => sum + resident.stats[key], 0);
   options = workforceOptions(options);
+  const minTrainingTotal = options.minTrainingTotal;
   const trainingKeys = keys.filter(key => key !== 'cha' || options.trainCharisma).filter(key => key !== 'lck' || options.trainLuck);
   const trainingDone = resident => trainingKeys.every(key => resident.stats[key] >= 10);
   excludedIds = new Set([...excludedIds, ...shelterCoordination(view).protectedIds]);
@@ -82,10 +83,18 @@ function planShelterGod(view, excludedIds = new Set(), onlyFinishedTraining = fa
       .sort((left, right) => right.level - left.level || left.floor - right.floor || left.id - right.id)[0] ?? null;
   }
 
+  const trainingRoomOf = resident => rooms.find(item => item.id === positions.get(resident.id));
+  for (const resident of workers) {
+    const room = trainingRoomOf(resident);
+    if (room?.type !== 'training' || total(resident) >= minTrainingTotal || excludedIds.has(resident.id)) continue;
+    const job = chooseJob(resident);
+    move(resident, job, job
+      ? `造神计划：${resident.name}#${resident.id} 属性总和 ${total(resident)} 低于训练门槛 ${minTrainingTotal}，安排到 ${roomName(job)}。`
+      : `造神计划：${resident.name}#${resident.id} 属性总和 ${total(resident)} 低于训练门槛 ${minTrainingTotal}，暂无生产空位，先到门外休息区等待。`);
+  }
   // 已在训练室的居民：先撤出允许属性练满 的，腾出训练位；再转练允许属性未练满 的。
   // 分多遍处理，避免排在前面的人因为目标训练室还没腾空而被跳过、干等下一轮。
   if (!onlyIdleJobs) {
-    const trainingRoomOf = resident => rooms.find(item => item.id === positions.get(resident.id));
     // 第一遍：允许属性练满 的普通居民去生产岗位；岗位也满员时撤到门外休息区。
     for (const resident of workers) {
       if (resident.name.includes('★')) continue;
@@ -146,7 +155,7 @@ function planShelterGod(view, excludedIds = new Set(), onlyFinishedTraining = fa
       if (!room || room.type === 'quarters' || room.type === 'storage' || room.type === 'training' || room.type === 'door') return false;
       if (room.incident || room.craft) return false;
     }
-    if (pendingParents.has(resident.id) || trainingDone(resident)) return false;
+    if (pendingParents.has(resident.id) || trainingDone(resident) || total(resident) < minTrainingTotal) return false;
     // 刚被资源补缺、配对等流程搬过的居民本轮不再转岗，避免同一个人被连续搬两次。
     if (excludedIds.has(resident.id)) return false;
     return true;
@@ -169,9 +178,13 @@ function planShelterGod(view, excludedIds = new Set(), onlyFinishedTraining = fa
   if (onlyIdleJobs) {
     for (const resident of workers) {
       if (positions.get(resident.id) !== null) continue;
-      if (pendingParents.has(resident.id) || excludedIds.has(resident.id) || !trainingDone(resident)) continue;
+      if (pendingParents.has(resident.id) || excludedIds.has(resident.id)) continue;
+      const lowTrainingTotal = total(resident) < minTrainingTotal;
+      if (!lowTrainingTotal && !trainingDone(resident)) continue;
       const job = chooseJob(resident);
-      if (job) move(resident, job, `造神计划：${resident.name}#${resident.id} 目标属性已练满，从休息区补进 ${roomName(job)}。`);
+      if (job) move(resident, job, lowTrainingTotal
+        ? `造神计划：${resident.name}#${resident.id} 属性总和 ${total(resident)} 低于训练门槛 ${minTrainingTotal}，从休息区安排到 ${roomName(job)}。`
+        : `造神计划：${resident.name}#${resident.id} 目标属性已练满，从休息区补进 ${roomName(job)}。`);
     }
   }
   return { assignments, parents };

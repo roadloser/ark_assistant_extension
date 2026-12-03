@@ -62,8 +62,14 @@ orderList.addEventListener('dragover', event => {
 });
 orderList.addEventListener('drop', event => { event.preventDefault(); });
 renderRoomOrder();
+function trainingTotalThreshold() {
+  try {
+    const saved = JSON.parse(localStorage.getItem('fengbao-auto-training') || '{}');
+    return Number.isInteger(saved.minTrainingTotal) && saved.minTrainingTotal >= 1 && saved.minTrainingTotal <= 70 ? saved.minTrainingTotal : 40;
+  } catch { return 40; }
+}
 function options() {
-  return { strategy: strategy.value, trainCharisma: trainCharisma.checked, trainLuck: trainLuck.checked, reassignTraining: reassignTraining.checked };
+  return { strategy: strategy.value, trainCharisma: trainCharisma.checked, trainLuck: trainLuck.checked, reassignTraining: reassignTraining.checked, minTrainingTotal: trainingTotalThreshold() };
 }
 function applyOptions(value) {
   if (['production', 'highest'].includes(value?.strategy)) strategy.value = value.strategy;
@@ -172,7 +178,7 @@ function lockActions() {
 start.addEventListener('click', async () => {
   if (start.disabled) return;
   const selected = options();
-  if (!confirm(`确定一键安排居民吗？\n策略：${selected.strategy === 'production' ? '产出优先' : '最高基础属性优先'}。\n魅力训练：${selected.trainCharisma ? '允许' : '不新增'}；幸运训练：${selected.trainLuck ? '允许' : '不新增'}。\n${selected.reassignTraining ? '原训练室居民也参与重新安排。' : '原训练室居民保留原处。'}\n已执行的调动不会自动恢复。`)) return;
+  if (!confirm(`确定一键安排居民吗？\n策略：${selected.strategy === 'production' ? '产出优先' : '最高基础属性优先'}。\n训练门槛：基础属性总和达到 ${selected.minTrainingTotal} 才安排训练；低于门槛安排生产。\n魅力训练：${selected.trainCharisma ? '允许' : '不新增'}；幸运训练：${selected.trainLuck ? '允许' : '不新增'}。\n${selected.reassignTraining ? '原训练室居民也参与重新安排。' : '原训练室居民保留原处。'}\n已执行的调动不会自动恢复。`)) return;
   lockActions();
   status.textContent = '正在计算安排…';
   try {
