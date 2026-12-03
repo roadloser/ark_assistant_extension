@@ -76,7 +76,7 @@
         const number = numbers.get(resident.id) ?? String(nextNumber++);
         // A–D 每次重新分配，其他大写后缀保留，新亲本标记放在名字末尾。
         const suffix = (resident.name.match(/\d(?:\([\d,]+\))?([A-Z]+)$/)?.[1] ?? '').replace(/[ABCD]/g, '');
-        const name = `${label}-${String(Number(number)).padStart(3, '0')}${suffix}${parentMarks.get(resident.id) ?? ''}`;
+        const name = shelterPreserveLevelingName(resident.name, `${label}-${String(Number(number)).padStart(3, '0')}${suffix}${parentMarks.get(resident.id) ?? ''}`);
         if (name.length > 12) throw new Error(`新名字「${name}」超过游戏的 12 字限制`);
         return { id: resident.id, oldName: resident.name, name, level: resident.level };
       });

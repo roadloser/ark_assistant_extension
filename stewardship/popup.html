@@ -6,6 +6,17 @@
   <form id="settings">
     <label for="interval">检查间隔（秒）<input id="interval" type="number" min="1" step="1" value="600" required></label>
     <label for="recall-events">废土触发事件后召回（次）<input id="recall-events" type="number" min="1" step="1" value="6" required></label>
+    <details id="leveling-section" class="feature">
+      <summary><input id="collection-leveling" type="checkbox" aria-label="启用指定居民练级"><span>指定居民练级</span></summary>
+      <section class="feature-options" aria-label="指定居民练级设置">
+        <p class="note">给需要练级的居民姓名加上 @ 前缀，例如 @甲、@乙；最多两名未满50级居民参与。</p>
+        <p class="note">只培养未满50级的目标。先确认下一间可收房，再直接调去收取经验；满员时临时腾位，结束后恢复原位置。@前缀匹配超过两名未满级居民时暂停，不擅自挑选。</p>
+        <p class="note">按托管检查间隔运行。游戏管家负责的楼层会跳过；刷新或关闭游戏网页前请先关闭托管并完成归岗。</p>
+      </section>
+    </details>
+    <p id="collection-note" class="note">开启练级后暂停托管原有自动收获。</p>
+    <p id="leveling-status" class="note" role="status" aria-live="polite"></p>
+    <button id="leveling-restore" type="button" hidden>继续练级归岗</button>
     <details id="rescue-section" class="feature" open>
       <summary><input id="rescue-enabled" type="checkbox" checked aria-label="启用事件救援"><span>事件救援</span></summary>
       <fieldset id="rescue-options" class="feature-options" aria-label="事件救援方式" disabled>
@@ -147,7 +158,9 @@
   <textarea id="logs" readonly aria-label="托管运行日志" placeholder="开启后记录事件、新居民和废土处理结果"></textarea>
   <p id="log-file" class="hint" role="status"></p>
   <script src="../shared/settings-storage.js"></script>
+  <script src="leveling/name-policy.js"></script>
   <script src="settings.js"></script>
+  <script src="leveling/popup.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

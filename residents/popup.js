@@ -239,7 +239,7 @@ rename.addEventListener('click', async () => {
       buttons.forEach(button => { button.disabled = false; });
       return;
     }
-    await chrome.scripting.executeScript({ target: { tabId }, files: ['residents/rename.js'] });
+    await chrome.scripting.executeScript({ target: { tabId }, files: ['stewardship/leveling/name-policy.js', 'residents/rename.js'] });
     await refreshRename();
   } catch (error) { showRenameError(error); }
 });

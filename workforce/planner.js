@@ -45,14 +45,16 @@ function workforceRoomReasons(room, now) {
 // 手动挂载、托管配对和救援共用居民保护与原岗名额，外出成人也保留岗位。
 function shelterCoordination(view) {
   const auto = globalThis.__fengbaoShelterAuto;
+  const leveling = typeof shelterLevelingCoordination === 'function' ? shelterLevelingCoordination(auto, view) : { entries: [], ids: new Set() };
   const entries = [
+    ...leveling.entries,
     ...(globalThis.__fengbaoDormAssignment?.entries ?? []),
     ...(auto?.parentReturns ?? []),
     ...(Array.isArray(auto?.incidentSnapshot) ? auto.incidentSnapshot : [])
   ].filter(entry => entry.status === 'waiting');
   const quests = new Set((view.state.quests ?? []).flatMap(run => Array.isArray(run.team) ? run.team : []));
   const held = view.state.residents.filter(resident => resident.locked || resident.giftOffer).map(resident => resident.id);
-  return { entries, protectedIds: new Set([...quests, ...held, ...entries.map(entry => entry.residentId)]), quests };
+  return { entries, protectedIds: new Set([...quests, ...held, ...leveling.ids, ...entries.map(entry => entry.residentId)]), quests };
 }
 
 // 预约装备仍在仓库中，外出者归队时由游戏原生穿戴，自动化不可提前取走。

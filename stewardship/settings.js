@@ -1,5 +1,6 @@
 const savedSettings = bindPersistentSettings('stewardship', [
   'interval', 'recall-events',
+  'collection-leveling',
   'rescue-enabled', 'rescue-mode-auto', 'rescue-mode-workers', 'rescue-count',
   'dismiss-newcomers-enabled', 'dismiss-enabled', 'dismiss-total',
   'dismiss-stat-enabled', 'dismiss-stat-key', 'dismiss-stat',
@@ -19,6 +20,7 @@ async function initializeStewardshipSettings() {
   ]) {
     document.getElementById(section).open = document.getElementById(checkbox).checked;
   }
+  shelterCollectionPanel.initialize();
   updateOptions();
   await refresh();
   if (running) await savedSettings.save();

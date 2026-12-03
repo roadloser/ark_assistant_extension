@@ -1,0 +1,56 @@
+const shelterCollectionScripts = [
+  'stewardship/leveling/name-policy.js', 'stewardship/leveling/policy.js',
+  'stewardship/leveling/actions.js', 'stewardship/leveling/restore.js',
+  'stewardship/leveling/runner.js', 'stewardship/leveling/coordination.js',
+  'stewardship/leveling/integration.js'
+];
+
+// 面板逻辑单独维护，托管主面板只调用 initialize / update / refresh / options。
+const shelterCollectionPanel = (() => {
+  const leveling = document.getElementById('collection-leveling');
+  const section = document.getElementById('leveling-section');
+  const description = document.getElementById('leveling-status');
+  const restore = document.getElementById('leveling-restore');
+  let latest = null;
+  let locked = false;
+
+  function update(running = locked) {
+    locked = running;
+    const pending = latest?.pending === true;
+    leveling.disabled = running || pending;
+    restore.hidden = !pending;
+    restore.disabled = latest?.busy === true || running;
+    document.getElementById('collection-note').textContent = pending ? '存在练级归岗记录，完成归岗后才能修改练级设置。'
+      : leveling.checked ? '练级模式接管收取，托管原有自动收获暂停。' : '未开启练级，托管继续原有自动收获。';
+  }
+  leveling.addEventListener('change', () => {
+    if (leveling.checked) section.open = true;
+    update();
+  });
+  restore.addEventListener('click', async () => {
+    restore.disabled = true;
+    try {
+      await chrome.scripting.executeScript({ target: { tabId }, func: async () => {
+        await globalThis.__fengbaoShelterAuto?.resumeLevelingCleanup?.();
+      } });
+      await refresh();
+    } catch (error) { description.textContent = `继续归岗失败：${error.message}`; }
+    finally { update(); }
+  });
+  return {
+    initialize() { section.open = leveling.checked; update(false); },
+    update,
+    options() { return normalizeShelterCollectionOptions({ mode: leveling.checked ? 'leveling' : 'normal' }); },
+    refresh(task) {
+      latest = task?.collection ?? null;
+      if (task?.running || latest?.pending) {
+        const options = task.collectionOptions ?? latest?.options;
+        if (options) leveling.checked = options.mode === 'leveling';
+      }
+      const targets = latest?.targets?.map(target => `${target.name}：${target.level}级${target.reason ? `（${target.reason}）` : ''}`).join('；');
+      description.textContent = [latest?.message, targets].filter(Boolean).join('\n') || '仅识别姓名以 @ 开头的居民，最多两名未满50级目标。';
+      update(Boolean(task?.running));
+      return latest?.pending === true;
+    }
+  };
+})();
