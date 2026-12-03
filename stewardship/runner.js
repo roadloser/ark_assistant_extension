@@ -1586,8 +1586,9 @@ function startShelterAuto(intervalSeconds, recallEvents, dismissEnabled, dismiss
     return `${room.floor} 层${label}${Number(room.upgradeAt) > view.serverTime ? '升级' : '施工'}`;
   }).join('、');
   // 目标建造：从最早的纯电梯空楼层开始，按格连续建指定房间。
-  // 目标未完成时暂停普通房间升级；施工位满时等待。
+  // 只返回本轮是否实际启动建造；等待挖层等状态允许普通升级回退。
   async function autoBuildTarget() {
+    let startedThisPass = false;
     if (!task.targetEnabled) return false;
     if (typeof shelterTargetStatus !== 'function') throw new Error('目标建造脚本未加载，请重新打开扩展面板');
     const room = task.targetRoom;
@@ -1595,7 +1596,7 @@ function startShelterAuto(intervalSeconds, recallEvents, dismissEnabled, dismiss
     if (!room || count < 1 || !shelterTargetBuildable.includes(room)) return false;
     if (room === 'sorter' && (view.switches?.sorterBuild === false || Number(view.progress?.level) < 5)) {
       logQuiet('target:sorter-locked', '目标建造：垃圾分拣站尚未解锁，需要玩法等级 5 且开放建造。', 60 * 60000);
-      return true;
+      return false;
     }
     const trainStat = room === 'training' ? task.targetStat : null;
     let progress = task.targetProgress;
@@ -1605,7 +1606,7 @@ function startShelterAuto(intervalSeconds, recallEvents, dismissEnabled, dismiss
       const startFloor = shelterTargetEarliestEmptyFloor(view);
       if (startFloor === null) {
         logQuiet('target:no-floor', '目标建造：没有空楼层，等待挖层。', 30 * 60000);
-        return true;
+        return false;
       }
       progress = { room, trainStat, startFloor };
       task.targetProgress = progress;
@@ -1625,11 +1626,11 @@ function startShelterAuto(intervalSeconds, recallEvents, dismissEnabled, dismiss
     }
     if (status.cells >= count && status.activeCells > 0) {
       logQuiet('target:wait-build', `目标建造：等待最后 ${status.activeCells} 格施工完成。`, 10 * 60000);
-      return true;
+      return false;
     }
     if (Number(task.targetBlockedUntil) > Date.now()) {
       logQuiet('target:blocked', `目标建造：已完成 ${status.cells}/${count} 格，${task.targetBlockedReason || '上次建造失败'}，稍后再试。`, 10 * 60000);
-      return true;
+      return false;
     }
     const active = activeConstructionCount();
     const limit = shelterConstructionLimit(view);
@@ -1638,11 +1639,11 @@ function startShelterAuto(intervalSeconds, recallEvents, dismissEnabled, dismiss
       logQuiet('target:slots',
         `目标建造：已完成 ${status.cells}/${count} 格，${limit} 个施工位都被占用（${constructionText() || '未知'}），等空出一个就继续建造。`,
         10 * 60000);
-      return true;
+      return false;
     }
     // 深度达到 10 层开放第三个施工位，每次提交前重新核验。
     for (let slot = active; slot < limit; slot++) {
-      if (stopped()) return true;
+      if (stopped()) return startedThisPass;
       status = shelterTargetStatus(view, options);
       if (!status.configured || status.complete) break;
       if (status.cells >= count && status.activeCells > 0) break;
@@ -1660,6 +1661,7 @@ function startShelterAuto(intervalSeconds, recallEvents, dismissEnabled, dismiss
       const label = shelterUpgradeLabels[room] ?? room;
       try {
         if (!await act({ type: 'build', room, floor: next.floor, col: next.col, trainStat })) break;
+        startedThisPass = true;
       } catch (error) {
         if (error.fatal || error.stopped) throw error;
         const message = error?.message || '建造失败';
@@ -1675,6 +1677,7 @@ function startShelterAuto(intervalSeconds, recallEvents, dismissEnabled, dismiss
           if (readError.fatal || readError.stopped) throw readError;
         }
         if (confirmed) {
+          startedThisPass = true;
           task.targetBlockedUntil = 0;
           task.targetBlockedReason = '';
           log(`目标建造：第 ${next.floor} 层第 ${next.col} 列已开始建${label}（第 ${afterError.cells}/${count} 格，已按游戏状态确认施工；接口返回：${message}）。`);
@@ -1690,7 +1693,7 @@ function startShelterAuto(intervalSeconds, recallEvents, dismissEnabled, dismiss
         }
         break;
       }
-      if (stopped()) return true;
+      if (stopped()) return startedThisPass;
       let after = shelterTargetStatus(view, options);
       if (!after.configured || after.cells <= beforeCells) {
         // 建造动作的回包视图可能早于施工状态落库，重新读取一次再判断。
@@ -1712,24 +1715,12 @@ function startShelterAuto(intervalSeconds, recallEvents, dismissEnabled, dismiss
       log(`目标建造：第 ${next.floor} 层第 ${next.col} 列开始建${label}（第 ${after.cells}/${count} 格），花费 ${next.cost} 废料。`);
       if (after.complete) break;
     }
-    return true;
-  }
-  // 目标开启且未完成时，即使调用方传入的 targetActive 失真，也不开始普通房间升级。
-  function targetIncomplete() {
-    if (!task.targetEnabled) return false;
-    const room = task.targetRoom;
-    const count = Math.max(0, Math.floor(Number(task.targetCount) || 0));
-    if (!room || count < 1 || !shelterTargetBuildable.includes(room)) return false;
-    const trainStat = room === 'training' ? task.targetStat : null;
-    const progress = task.targetProgress;
-    if (!progress || progress.room !== room || (progress.trainStat ?? null) !== trainStat) return true;
-    const status = shelterTargetStatus(view, { room, count, trainStat, startFloor: progress.startFloor });
-    return !status.complete;
+    return startedThisPass;
   }
   // 自动升级与挖层：按面板顺序升级房间，同类先升低等级；有人工作的房间也升级，居民留在原房间。
   // 没有正在挖掘时顺带开始下一层。
   // 升级和挖层都只发普通动作，绝不使用星核汽水加速。每次检查最多开始一间升级，避免同时停掉多间生产。
-  async function autoUpgrade(targetActive = false) {
+  async function autoUpgrade(targetBuildStarted = false) {
     if (!task.upgradeEnabled) return;
     const now = Date.now();
     for (const [id, until] of Object.entries(task.upgradeBlocked)) if (until <= now) delete task.upgradeBlocked[id];
@@ -1776,13 +1767,7 @@ function startShelterAuto(intervalSeconds, recallEvents, dismissEnabled, dismiss
       await autoCraftOutfits();
       if (stopped()) return;
     }
-    const targetPending = targetIncomplete();
-    if (targetActive || targetPending) {
-      if (targetPending) logQuiet('upgrade:target-wait',
-        `自动升级：目标建造未完成，暂停普通升级（当前施工位：${constructionText() || '等待施工'}）。`,
-        30 * 60000);
-      return;
-    }
+    if (targetBuildStarted) return;
     // 深度不足 10 层有 2 个施工位，达到后有 3 个；挖层不占位。
     // 空位不足时等待，避免逐间请求失败后把可用房间误封 30 分钟。
     const active = activeConstructionCount();
@@ -2974,11 +2959,11 @@ function startShelterAuto(intervalSeconds, recallEvents, dismissEnabled, dismiss
           if ((godEnabled || task.birthEnabled) && paused()) log('装备分配：事件处理中，暂停换装。');
           else if (godEnabled || task.birthEnabled) await applyOutfits();
           if (stopped()) break;
-          let targetActive = false;
-          // 目标建造和普通升级都是施工操作，与居民调度、事件无关；有施工位和资源就继续。
-          if (task.targetEnabled) targetActive = await autoBuildTarget();
+          let targetBuildStarted = false;
+          // 先尝试目标建造；只有本轮实际开工时，普通升级才让位。
+          if (task.targetEnabled) targetBuildStarted = await autoBuildTarget();
           if (stopped()) break;
-          if (task.upgradeEnabled) await autoUpgrade(targetActive);
+          if (task.upgradeEnabled) await autoUpgrade(targetBuildStarted);
           if (stopped()) break;
           log(view.state.explorers.length ? `废土检查：${view.state.explorers.length} 名探险者。` : '没有外出探险人员，跳过废土检查。');
           for (const original of [...view.state.explorers]) {
@@ -3062,10 +3047,10 @@ function startShelterAuto(intervalSeconds, recallEvents, dismissEnabled, dismiss
             }
             if (stopped()) break;
             // 目标建造和普通升级都是施工操作，与居民调度、事件无关；有施工位和资源就继续。
-            let targetActive = false;
-            if (task.targetEnabled) targetActive = await autoBuildTarget();
+            let targetBuildStarted = false;
+            if (task.targetEnabled) targetBuildStarted = await autoBuildTarget();
             if (stopped()) break;
-            if (task.upgradeEnabled) await autoUpgrade(targetActive);
+            if (task.upgradeEnabled) await autoUpgrade(targetBuildStarted);
           } catch (error) {
             if (error.fatal) throw error;
             if (error.stopped || stopped()) break;

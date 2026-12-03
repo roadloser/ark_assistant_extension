@@ -833,6 +833,17 @@ test('目标建造从首个空楼层按格进行，未完成时暂停升级并�
   await result.stop();
 });
 
+test('目标建造等待新楼层时回退升级，挖层不占施工位', async () => {
+  const state = view([], [room(1, 'elevator', { floor: 1, col: 1 }), room(2, 'scrap', { floor: 1, col: 2, width: 6 })],
+    { depth: 1, digging: { floor: 2 }, resources: { scrap: 10000, parts: 100 } });
+  const result = await run(state, { target: true, targetRoom: 'power', targetCount: 1,
+    targetProgress: { room: 'power', startFloor: 1 }, upgrade: true, dig: true });
+  assert.equal(result.actions.some(action => action.type === 'build'), false);
+  assert.deepEqual(result.actions.filter(action => action.type === 'upgrade').map(action => action.roomId), [2]);
+  assert.equal(result.actions.some(action => action.type === 'dig'), false);
+  await result.stop();
+});
+
 test('目标建造独立运行并保留训练属性，事件中继续建造', async () => {
   for (const kind of ['raiders', 'fire']) {
     const state = view([], [room(1, 'door', { floor: 0, incident: { kind, since: 1 } }),
