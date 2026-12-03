@@ -48,7 +48,7 @@ const shelterCollectionPanel = (() => {
         if (options) leveling.checked = options.mode === 'leveling';
       }
       const targets = latest?.targets?.map(target => `${target.name}：${target.level}/${target.targetLevel}级，总属性${target.total}${target.reason ? `（${target.reason}）` : ''}`).join('；');
-      description.textContent = [latest?.message, targets].filter(Boolean).join('\n') || '识别 @30、@40、@50 目标（裸 @ 默认为50级），按基础属性总和从低到高练级，最多两名。';
+      description.textContent = [latest?.message, targets].filter(Boolean).join('\n') || '识别 @30、@40、@50 目标（裸 @ 默认为50级），先练目标等级高的；目标等级相同再按基础属性总和从低到高，最多两名。';
       update(Boolean(task?.running));
       return latest?.pending === true;
     }

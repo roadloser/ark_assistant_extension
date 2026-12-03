@@ -11,7 +11,7 @@ function initializeShelterCollection(task, options, context) {
   task.collectionOptions = normalizeShelterCollectionOptions(options);
   task.collection = createShelterCollectionRuntime(task.collectionOptions, context);
   task.collection.announce = () => {
-    if (task.collectionOptions.mode === 'leveling') context.log('指定居民练级已开启：识别 @30/@40/@50（裸 @ 默认为50级），按基础属性总和从低到高选择最多2名；无可练目标时沿用普通收取。');
+    if (task.collectionOptions.mode === 'leveling') context.log('指定居民练级已开启：识别 @30/@40/@50（裸 @ 默认为50级），先按目标等级从高到低、同等级再按基础属性总和从低到高选择最多2名；无可练目标时沿用普通收取。');
   };
   task.resumeLevelingCleanup = async () => {
     if (task.running || task.collection.busy) return;

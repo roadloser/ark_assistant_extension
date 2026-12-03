@@ -25,7 +25,8 @@ function shelterLevelingBatches(room) {
 function shelterLevelingSelection(view, options) {
   const matched = view.state.residents.filter(resident => resident.deadAt === null && shelterLevelingNameMatches(resident, options));
   const targets = matched.filter(resident => resident.xp < shelterLevelingTargetExperience(resident))
-    .sort((left, right) => shelterLevelingAttributeTotal(left) - shelterLevelingAttributeTotal(right));
+    .sort((left, right) => shelterLevelingTargetLevel(right) - shelterLevelingTargetLevel(left) ||
+      shelterLevelingAttributeTotal(left) - shelterLevelingAttributeTotal(right) || left.id - right.id);
   return { matched, targets };
 }
 
