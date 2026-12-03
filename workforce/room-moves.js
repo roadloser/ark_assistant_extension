@@ -1,4 +1,4 @@
-function planShelterRoomMoves(rooms, destinations, floors, group, compare) {
+function planShelterRoomMoves(rooms, destinations, floors, group, compare, mergeTypes = new Set(shelterRoomMergeTypes().map(item => item.key))) {
   let state = rooms;
   const changes = [];
   const editable = new Set(floors);
@@ -15,7 +15,7 @@ function planShelterRoomMoves(rooms, destinations, floors, group, compare) {
     });
   }
 
-  const canMerge = (a, b) => a && b && group(a) === group(b) && a.level === b.level && a.width + b.width <= 6;
+  const canMerge = (a, b) => a && b && mergeTypes.has(a.type) && group(a) === group(b) && a.level === b.level && a.width + b.width <= 6;
 
   function normalize(list, floor) {
     const merged = [];
@@ -41,6 +41,10 @@ function planShelterRoomMoves(rooms, destinations, floors, group, compare) {
     }));
     state = state.flatMap(item => item === room ? singles : [item]);
     record('split_room', room);
+  }
+
+  for (const room of [...state]) {
+    if (editable.has(room.floor) && !mergeTypes.has(room.type) && room.width > 1) split(room);
   }
 
   function move(room, floor, before = null) {

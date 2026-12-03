@@ -13,6 +13,8 @@ fieldset .hint { margin: 6px 0; }
 select:focus-visible { outline: 2px solid #8873c5; outline-offset: 2px; }
 
 #room-order { padding: 0; list-style: none; }
+#room-merge-types label { display: block; }
+#room-merge-types input { margin-right: 6px; }
 #room-order li { display: flex; align-items: center; justify-content: space-between; margin: 6px 0; padding: 6px 10px; border: 1px solid #e5e0f0; border-radius: 8px; background: #faf9fd; }
 #room-order .room-drag-handle { flex: none; padding: 3px 8px; margin-left: 6px; background: transparent; color: #8067bc; font-size: 20px; cursor: grab; }
 #room-order .room-drag-handle:active { cursor: grabbing; }

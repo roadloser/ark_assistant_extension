@@ -27,12 +27,17 @@
     <summary>房间整理排序（拖动手柄调整，自动保存）</summary>
     <ol id="room-order"></ol>
   </details>
+  <details>
+    <summary>允许合并的房间类型（默认全选）</summary>
+    <fieldset id="room-merge-types"><legend>房间类型</legend></fieldset>
+    <p class="hint">取消勾选的类型在整理时拆成单格并保持分开。</p>
+  </details>
   <div class="actions">
     <button id="start" disabled>一键安排居民</button>
     <button id="organize" disabled>一键整理房间</button>
   </div>
   <button id="stop" disabled>停止居民安排</button>
-  <p class="note">整理顺序：生产房 → 训练室、电台、武器/服装工坊 → 宿舍 → 仓库（最下层）。必要时拆成单格，利用至少 1 格空位移动，同类到位后恢复自动合并。有施工、升级、事件或制作时退出；先展示完整规划，确认后执行。</p>
+  <p class="note">整理顺序：生产房 → 训练室、电台、武器/服装工坊 → 宿舍 → 仓库（最下层）。必要时拆成单格，利用至少 1 格空位移动；勾选类型到位后恢复自动合并，取消勾选的类型保持单格。有施工、升级、事件或制作时退出；先展示完整规划，确认后执行。</p>
   <p id="status" role="status" aria-live="polite">正在连接页面…</p>
   <p id="rates" hidden></p>
   <p id="long-term-rates" hidden></p>
@@ -55,6 +60,7 @@
   </details>
   <p class="note">安排期间请勿手动调动居民或编辑房间。房间规划等待确认时，关闭面板不会执行，重开后可确认或取消；已确认的任务关闭面板后仍会继续。</p>
   <script src="room-planner.js"></script>
+  <script src="room-merge-settings.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

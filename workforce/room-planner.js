@@ -7,6 +7,15 @@ function shelterRoomOrder() {
     : [{ key: `${type}:`, name, weight: type === 'storage' ? -100 : type === 'quarters' ? -20 : ['power', 'diner', 'water', 'medbay', 'workshop', 'scrap', 'sorter'].includes(type) ? 100 : 10 }]);
 }
 
+function shelterRoomMergeTypes() {
+  const types = new Map();
+  for (const { key, name } of shelterRoomOrder()) {
+    const type = key.split(':', 1)[0];
+    if (!types.has(type)) types.set(type, name.replace(/（[^）]*）$/, ''));
+  }
+  return [...types].map(([key, name]) => ({ key, name }));
+}
+
 // 夜间大门掠夺者事件在游戏内冻结，不能阻塞房间整理。
 function shelterRoomIncidentBlocks(room, serverTime) {
   if (!room?.incident) return false;
@@ -61,10 +70,13 @@ function shelterRoomLayout(rooms) {
     .map(room => [room.floor, room.col, room.type, room.level, room.width, room.type === 'training' ? room.trainStat : null, Boolean(room.separate)]));
 }
 
-function planShelterRooms(view, order = shelterRoomOrder().map(item => item.key)) {
+function planShelterRooms(view, order = shelterRoomOrder().map(item => item.key), mergeTypes = shelterRoomMergeTypes().map(item => item.key)) {
   const defaults = shelterRoomOrder();
   if (!Array.isArray(order) || order.length !== defaults.length || new Set(order).size !== defaults.length ||
       order.some(key => !defaults.some(item => item.key === key))) throw new Error('房间排序无效，请重新调整');
+  const mergeOptions = shelterRoomMergeTypes().map(item => item.key);
+  if (!Array.isArray(mergeTypes) || new Set(mergeTypes).size !== mergeTypes.length ||
+      mergeTypes.some(type => !mergeOptions.includes(type))) throw new Error('房间合并类型无效，请重新选择');
   const { rooms, group, compare, blockedFloors } = shelterRoomModel(view, order);
   const depth = view.state.depth;
   const floors = Array.from({ length: depth }, (_, i) => i + 1).filter(floor => !blockedFloors.has(floor));
@@ -73,5 +85,5 @@ function planShelterRooms(view, order = shelterRoomOrder().map(item => item.key)
   const editableRooms = state.filter(room => !blockedFloors.has(room.floor));
   const floorWeight = new Map(order.map((key, i) => [key, defaults[i].weight]));
   const assigned = planShelterRoomDestinations(editableRooms, floors, group, compare, floorWeight);
-  return planShelterRoomMoves(state, assigned, floors, group, compare);
+  return { ...planShelterRoomMoves(state, assigned, floors, group, compare, new Set(mergeTypes)), mergeTypes: [...mergeTypes] };
 }

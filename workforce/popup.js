@@ -10,6 +10,7 @@ const controls = [strategy, trainCharisma, trainLuck, reassignTraining];
 let tabId, polling, submitting = false;
 const orderList = document.querySelector('#room-order');
 const roomOptions = shelterRoomOrder();
+const roomMergeSettings = createShelterRoomMergeSettings();
 let roomOrder = roomOptions.map(item => item.key);
 try {
   const savedOrder = JSON.parse(localStorage.getItem('shelterRoomOrder') || 'null');
@@ -104,6 +105,7 @@ async function refresh() {
   stop.disabled = submitting || !running || task.kind !== 'residents' || task.stopRequested;
   stop.textContent = running && task.stopRequested ? '正在停止…' : '停止居民安排';
   controls.forEach(control => { control.disabled = submitting || running; });
+  roomMergeSettings.controls.forEach(control => { control.disabled = submitting || running; });
   if (running && task.options) { applyOptions(task.options); describeStrategy(); }
   status.textContent = busy || task?.message || '选择策略和训练选项后安排居民，也可整理房间。';
   const rates = document.querySelector('#rates');
@@ -165,6 +167,7 @@ function lockActions() {
   submitting = true;
   start.disabled = organize.disabled = stop.disabled = true;
   controls.forEach(control => { control.disabled = true; });
+  roomMergeSettings.controls.forEach(control => { control.disabled = true; });
 }
 start.addEventListener('click', async () => {
   if (start.disabled) return;
@@ -184,7 +187,10 @@ organize.addEventListener('click', async () => {
   lockActions();
   status.textContent = '正在检查房间并规划整理顺序…';
   try {
-    await chrome.scripting.executeScript({ target: { tabId }, args: [roomOrder], func: order => { globalThis.__fengbaoRoomOrder = order; } });
+    await chrome.scripting.executeScript({ target: { tabId }, args: [roomOrder, roomMergeSettings.values()], func: (order, mergeTypes) => {
+      globalThis.__fengbaoRoomOrder = order;
+      globalThis.__fengbaoRoomMergeTypes = mergeTypes;
+    } });
     await chrome.scripting.executeScript({ target: { tabId }, files: [
       'workforce/room-planner.js', 'workforce/room-destinations.js', 'workforce/room-moves.js',
       'workforce/room-execution.js', 'workforce/room-runner.js'
