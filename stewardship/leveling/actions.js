@@ -20,7 +20,13 @@ function createShelterLevelingActions(runtime, context) {
         context.setView(data.view);
         if (pending.action.type === 'assign') {
           const entry = runtime.entries.find(item => item.residentId === pending.action.residentId && item.status === 'waiting');
-          if (entry) entry.expectedRoomId = pending.action.roomId;
+          if (entry) {
+            entry.expectedRoomId = pending.action.roomId;
+            if (entry.kind === 'target' && runtime.savedPositions[entry.residentId]) {
+              runtime.savedPositions[entry.residentId].expectedRoomId = entry.expectedRoomId;
+              await runtime.persistSavedPositions();
+            }
+          }
         }
         runtime.pending = null;
         return data;
@@ -33,10 +39,10 @@ function createShelterLevelingActions(runtime, context) {
   }
 
   return {
-    async execute(action) {
+    async execute(action, mode) {
       if (runtime.pending) throw new Error('上次操作结果未确认，先处理归岗记录');
       await context.read();
-      runtime.validateAction(action);
+      runtime.validateAction(action, mode);
       runtime.pending = { action: { ...action }, key: crypto.randomUUID() };
       return request(runtime.pending);
     },

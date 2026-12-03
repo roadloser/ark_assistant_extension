@@ -1,5 +1,21 @@
 var shelterLevelingBatchSizes = { power: 30, diner: 25, water: 25, scrap: 30, medbay: 2, workshop: 3, sorter: 30 };
 var shelterLevelingMaximum = 2;
+var shelterLevelingAttributeKeys = ['str', 'per', 'end', 'cha', 'int', 'agi', 'lck'];
+
+function shelterLevelingTargetExperience(resident) {
+  const level = shelterLevelingTargetLevel(resident);
+  return level === null ? 0 : 3 * (level - 1) ** 2;
+}
+
+function shelterLevelingResidentLevel(resident) {
+  return Math.min(50, 1 + Math.floor(Math.sqrt(Math.max(0, resident.xp) / 3)));
+}
+
+function shelterLevelingAttributeTotal(resident) {
+  const values = shelterLevelingAttributeKeys.map(key => resident.stats?.[key]);
+  if (!values.every(Number.isFinite)) throw new Error(`居民「${resident.name}」的基础属性不完整，无法排序练级目标`);
+  return values.reduce((sum, value) => sum + value, 0);
+}
 
 function shelterLevelingBatches(room) {
   const size = shelterLevelingBatchSizes[room?.type] * room?.width * ([0, 1, 1.5, 2.1][room?.level] ?? 0);
@@ -8,9 +24,9 @@ function shelterLevelingBatches(room) {
 
 function shelterLevelingSelection(view, options) {
   const matched = view.state.residents.filter(resident => resident.deadAt === null && shelterLevelingNameMatches(resident, options));
-  const targets = matched.filter(resident => resident.xp < 7203);
-  return { matched, targets, error: targets.length > shelterLevelingMaximum
-    ? `找到${targets.length}名未满级目标，本期最多2名，请调整 @ 标记` : '' };
+  const targets = matched.filter(resident => resident.xp < shelterLevelingTargetExperience(resident))
+    .sort((left, right) => shelterLevelingAttributeTotal(left) - shelterLevelingAttributeTotal(right));
+  return { matched, targets };
 }
 
 function shelterLevelingResidentReason(view, resident, runtime, restoring = false) {
@@ -47,10 +63,16 @@ function shelterLevelingReleasedReservations(view, roomId, runtime) {
     .map(entry => entry.residentId));
 }
 
-function shelterLevelingRoomPlan(view, room, targets, runtime) {
-  if (!room || !shelterLevelingBatchSizes[room.type] || workforceRoomReasons(room, view.serverTime).length || room.craft || shelterLevelingBatches(room) < 1) return null;
+function shelterLevelingRoomAvailability(view, room, targets, runtime) {
+  if (!room) return '房间已不存在';
+  if (!shelterLevelingBatchSizes[room.type]) return '房间类型不支持练级收取';
+  const roomReasons = workforceRoomReasons(room, view.serverTime);
+  if (roomReasons.length) return roomReasons.join('、');
+  if (room.craft) return '房间正在制作';
+  if (shelterLevelingBatches(room) < 1) return '存量未达到一批';
   const handies = view.state.handies ?? [];
-  if (handies.some(handy => !Number.isInteger(handy.floor) || handy.floor === room.floor)) return null;
+  if (handies.some(handy => !Number.isInteger(handy.floor))) return '管家楼层数据不完整';
+  if (handies.some(handy => handy.floor === room.floor)) return '游戏管家负责该楼层';
   const targetIds = new Set(targets.map(resident => resident.id));
   const count = shelterLevelingReservedOccupancy(view, room.id, targetIds, shelterLevelingReleasedReservations(view, room.id, runtime));
   const needed = Math.max(0, count + targets.length - room.width * 2);
@@ -58,5 +80,16 @@ function shelterLevelingRoomPlan(view, room, targets, runtime) {
     !runtime.protectedIds(view).has(resident.id) && !shelterLevelingResidentReason(view, resident, runtime) &&
     !shelterCoordination(view).entries.some(entry => entry.residentId === resident.id))
     .sort((left, right) => left.id - right.id);
-  return workers.length < needed ? null : { room, workers: workers.slice(0, needed), batches: shelterLevelingBatches(room) };
+  if (workers.length < needed) return '没有可安全暂移的居民腾出所需岗位';
+  return { room, workers: workers.slice(0, needed), batches: shelterLevelingBatches(room) };
+}
+
+function shelterLevelingRoomReason(view, room, targets, runtime) {
+  const availability = shelterLevelingRoomAvailability(view, room, targets, runtime);
+  return typeof availability === 'string' ? availability : '';
+}
+
+function shelterLevelingRoomPlan(view, room, targets, runtime) {
+  const availability = shelterLevelingRoomAvailability(view, room, targets, runtime);
+  return typeof availability === 'string' ? null : availability;
 }

@@ -29,8 +29,9 @@
         return { ...resident, level: Math.min(50, 1 + Math.floor(Math.sqrt(Math.max(0, resident.xp) / 3))) };
       }).sort((left, right) => right.level - left.level || left.id - right.id);
 
-      // 所有居民（含儿童）参与；只排除同一对中的亲子、兄弟姐妹关系。
-      const candidates = residents.map(resident => ({ ...resident,
+      // @ 标记居民由练级功能使用，一键改名和亲本组合都跳过；其他居民（含儿童）参与。
+      const renameable = residents.filter(resident => !resident.name.startsWith('@'));
+      const candidates = renameable.map(resident => ({ ...resident,
         total: attributes.reduce((sum, [key]) => sum + resident.stats[key], 0)
       })).sort((left, right) => right.total - left.total || left.id - right.id);
       const pairs = [];
@@ -64,7 +65,7 @@
         return [resident.id, match ? match[1] : null];
       }));
       let nextNumber = Math.max(0, ...[...numbers.values()].map(Number)) + 1;
-      const plan = residents.map(resident => {
+      const plan = renameable.map(resident => {
         // 带星标的居民完整保留原名，不修改编号或亲本标记。
         if (resident.name.includes('★')) return { id: resident.id, oldName: resident.name, name: resident.name, level: resident.level };
         // 并列最高的基础属性全部保留，按力、感、耐、魅、智、敏、幸顺序拼接。
@@ -102,7 +103,7 @@
         }
         task.completed.push(resident);
       }
-      task.message = plan.length ? `已完成 ${plan.length} 名居民的编号，本次改名 ${task.renamed} 人。\n游戏画面如未更新，请刷新查看。` : '当前没有居民，无需改名。';
+      task.message = plan.length ? `已完成 ${plan.length} 名居民的编号，本次改名 ${task.renamed} 人；已跳过 ${residents.length - renameable.length} 名 @ 标记居民。\n游戏画面如未更新，请刷新查看。` : residents.length ? `居民均带有 @ 标记，已全部跳过；本次未改名。` : '当前没有居民，无需改名。';
       if (plan.length) task.message += parents.length ? `\n生育亲本（A＋B、C＋D）：\n${parents.map(resident => `${parentMarks.get(resident.id)}：${plan.find(item => item.id === resident.id).name}（属性总和 ${resident.total}）`).join('\n')}` : '\n未找到两对不重复用人且各对内无亲子或兄弟姐妹关系的居民，未标记生育亲本。';
     } catch (error) {
       // 请求失败或结果未确认时停止，保留已确认的结果，不自动重试。

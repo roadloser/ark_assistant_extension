@@ -156,7 +156,7 @@ function startShelterAuto(intervalSeconds, recallEvents, dismissEnabled, dismiss
   const wait = ms => new Promise(resolve => { task.wake = resolve; task.timer = setTimeout(resolve, ms); });
   let view;
   initializeShelterCollection(task, collectionOptions, { getView: () => view, setView: data => { view = data; },
-    read, act, assertView, log, logQuiet, stopped, blocked: () => incidentsBlockAutomation(),
+    read, act, assertView, log, logQuiet, stopped, storage: logStorage, blocked: () => incidentsBlockAutomation(),
     otherProtected: () => shelterLevelingOtherProtected(task, view) });
   // 00:00–07:59 掠夺者不推进。夜间大门事件仍保留在服务器数据里，
   // 但它不阻塞生产；白天恢复为必须优先处理的事故。
@@ -2831,7 +2831,13 @@ function startShelterAuto(intervalSeconds, recallEvents, dismissEnabled, dismiss
           }
           await task.collection.beforeIncidents();
           if (stopped()) break;
-          if (await handleIncidents()) break roundSteps;
+          if (await handleIncidents()) {
+            const incidentRestoreComplete = !task.incidentRestore &&
+              !task.incidentSnapshot?.some(entry => entry.status === 'waiting') &&
+              !view.state.rooms.some(blockingIncident);
+            if (incidentRestoreComplete && !stopped()) await task.collection.afterIncidents();
+            break roundSteps;
+          }
           if (stopped()) break;
           await returnPairedParents();
           if (stopped()) break;

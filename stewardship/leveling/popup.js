@@ -21,7 +21,7 @@ const shelterCollectionPanel = (() => {
     restore.hidden = !pending;
     restore.disabled = latest?.busy === true || running;
     document.getElementById('collection-note').textContent = pending ? '存在练级归岗记录，完成归岗后才能修改练级设置。'
-      : leveling.checked ? '练级模式接管收取，托管原有自动收获暂停。' : '未开启练级，托管继续原有自动收获。';
+      : leveling.checked ? '练级开启：有可练目标时优先练级；没有可练目标时沿用普通自动收取。' : '未开启练级，托管继续原有自动收获。';
   }
   leveling.addEventListener('change', () => {
     if (leveling.checked) section.open = true;
@@ -47,8 +47,8 @@ const shelterCollectionPanel = (() => {
         const options = task.collectionOptions ?? latest?.options;
         if (options) leveling.checked = options.mode === 'leveling';
       }
-      const targets = latest?.targets?.map(target => `${target.name}：${target.level}级${target.reason ? `（${target.reason}）` : ''}`).join('；');
-      description.textContent = [latest?.message, targets].filter(Boolean).join('\n') || '仅识别姓名以 @ 开头的居民，最多两名未满50级目标。';
+      const targets = latest?.targets?.map(target => `${target.name}：${target.level}/${target.targetLevel}级，总属性${target.total}${target.reason ? `（${target.reason}）` : ''}`).join('；');
+      description.textContent = [latest?.message, targets].filter(Boolean).join('\n') || '识别 @30、@40、@50 目标（裸 @ 默认为50级），按基础属性总和从低到高练级，最多两名。';
       update(Boolean(task?.running));
       return latest?.pending === true;
     }

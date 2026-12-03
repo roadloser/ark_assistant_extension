@@ -11,7 +11,7 @@ function initializeShelterCollection(task, options, context) {
   task.collectionOptions = normalizeShelterCollectionOptions(options);
   task.collection = createShelterCollectionRuntime(task.collectionOptions, context);
   task.collection.announce = () => {
-    if (task.collectionOptions.mode === 'leveling') context.log('指定居民练级已开启：识别 @ 前缀、最多2名未满50级居民；跳过原自动收获，按托管检查间隔逐轮运行。');
+    if (task.collectionOptions.mode === 'leveling') context.log('指定居民练级已开启：识别 @30/@40/@50（裸 @ 默认为50级），按基础属性总和从低到高选择最多2名；无可练目标时沿用普通收取。');
   };
   task.resumeLevelingCleanup = async () => {
     if (task.running || task.collection.busy) return;
@@ -22,8 +22,10 @@ function initializeShelterCollection(task, options, context) {
     finally { task.running = task.cycleRunning = false; }
   };
   task.collection.beforeIncidents = async () => {
-    if (task.collectionOptions.mode === 'normal') await context.act({ type: 'collect_all' });
-    else if (task.collection.hasPending() && !context.getView().state.rooms.some(room => workforceIncidentBlocksAutomation(room, context.getView()))) await task.collection.finishStop();
+    await task.collection.reconcileSavedPositions(context.getView());
+    const incidentsActive = context.getView().state.rooms.some(room => workforceIncidentBlocksAutomation(room, context.getView()));
+    if (task.collection.hasPending() && !incidentsActive) await task.collection.finishStop();
+    if (task.collectionOptions.mode === 'normal' && !task.collection.hasPending()) await context.act({ type: 'collect_all' });
   };
   task.collection.afterIncidents = async () => {
     if (task.collectionOptions.mode === 'leveling') await task.collection.runRound();

@@ -4,11 +4,20 @@ function normalizeShelterCollectionOptions(options = {}) {
   return { mode, prefix: '@' };
 }
 
+function shelterLevelingTargetLevel(resident) {
+  const name = resident?.name;
+  if (typeof name !== 'string' || !name.startsWith('@')) return null;
+  const level = name.match(/^@(30|40|50)(?:$|-)/);
+  return level ? Number(level[1]) : 50;
+}
+
 function shelterLevelingNameMatches(resident) {
-  return resident.name.startsWith('@');
+  return shelterLevelingTargetLevel(resident) !== null;
 }
 
 function shelterPreserveLevelingName(oldName, generated) {
   if (oldName.includes('★')) return oldName;
-  return oldName.startsWith('@') && !generated.startsWith('@') ? '@' + generated : generated;
+  const level = oldName.match(/^@(30|40|50)(?:$|-)/);
+  const marker = level ? `@${level[1]}-` : oldName.startsWith('@') ? '@' : '';
+  return marker && !generated.startsWith(marker) ? marker + generated : generated;
 }
