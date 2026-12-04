@@ -1,8 +1,12 @@
 function initializeShelterRetirementActions(runtime, context) {
   runtime.savedPositions = {};
   runtime.assignmentUnavailableCode = 'SHELTER_BIRTH_PAIR_UNAVAILABLE';
-  runtime.stageBlockedReturn = (entry, resident, view) => !resident.romance && view.state.rooms.some(room => room.id === resident.roomId && room.type === 'quarters');
-  runtime.persistPending = () => runtime.store.save();
+  runtime.stageBlockedReturn = (entry, resident, view) => (!resident.romance || runtime.flow?.phase === 'returning') &&
+    view.state.rooms.some(room => room.id === resident.roomId && room.type === 'quarters');
+  runtime.persistPending = () => {
+    if (runtime.pending && !runtime.pending.flowId) runtime.pending.flowId = runtime.flow?.id ?? null;
+    return runtime.store.save();
+  };
   runtime.hasPending = () => Boolean(runtime.pending) || runtime.entries.some(entry => entry.status === 'waiting');
   runtime.residentReason = (view, resident, restoring) => shelterRetirementResidentReason(runtime, view, resident, false, restoring);
   runtime.restoreLabel = '生育退休';
@@ -14,6 +18,13 @@ function initializeShelterRetirementActions(runtime, context) {
     if (action.type === 'retire') {
       if (!runtime.enabled || runtime.cleanup || mode !== 'retirement' || flow.phase !== 'awaiting-pregnancy' ||
           action.residentId !== flow.target.id || !shelterRetirementReady(runtime, view)) throw new Error('退休条件已变化，等待下一次检查');
+      // 基线与校验使用同一次最新读取，并随原幂等键在请求前持久化。
+      flow.beforeIds = view.state.residents.map(member => member.id);
+      flow.beforeBirthIds = view.state.births.map(item => item.id);
+      flow.beforeHall = (view.state.legacy?.hall ?? []).map(entry => JSON.stringify(entry));
+      flow.eligiblePairs = shelterRetirementEligiblePairs(runtime, view);
+      flow.issuedAt = view.serverTime;
+      flow.retireLevel = shelterLevelingResidentLevel(view.state.residents.find(member => member.id === flow.target.id));
       return;
     }
     if (action.type !== 'assign') throw new Error('生育退休动作类型未授权');
@@ -23,6 +34,7 @@ function initializeShelterRetirementActions(runtime, context) {
     const restoring = mode === 'retirement-cleanup';
     const reason = runtime.residentReason(view, resident, restoring);
     if (reason) throw Object.assign(new Error(reason), { code: 'SHELTER_BIRTH_PAIR_UNAVAILABLE' });
+    if (!restoring && entry.flowId !== flow.id) throw new Error('亲本不属于当前准备组');
     if (restoring ? action.roomId !== entry.originalRoomId && action.roomId !== null : action.roomId !== flow.roomId || flow.phase !== 'preparing') throw new Error('亲本调动目标未授权');
     if (!restoring) {
       const members = flow.parentIds.map(id => view.state.residents.find(item => item.id === id));

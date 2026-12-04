@@ -2,7 +2,9 @@ function shelterRetirementCoordination(task, view) {
   const runtime = task?.retirement;
   const entries = runtime?.entries.filter(entry => entry.status === 'waiting') ?? [];
   const ids = new Set(entries.map(entry => entry.residentId));
-  if (runtime?.flow && ['preparing', 'awaiting-pregnancy'].includes(runtime.flow.phase) && task.running) ids.add(runtime.flow.target.id);
+  if (task?.running) for (const flow of runtime?.flows ?? []) {
+    if (flow.target && ['preparing', 'awaiting-pregnancy'].includes(flow.phase)) ids.add(flow.target.id);
+  }
   return { entries, ids };
 }
 
@@ -11,7 +13,7 @@ function initializeShelterRetirement(task, options, context, birth) {
   const announce = task.collection.announce;
   task.collection.announce = () => {
     announce();
-    if (task.retirement.enabled) context.log('达标生育退休已开启：先准备合格亲本，感情满100%后退休一名达标居民；确认待产和新生儿后再处理下一人；电台新人仍由现有新人遣散配置处理。');
+    if (task.retirement.enabled) context.log('达标生育退休已开启：多对合格亲本提前培养感情，满100%后逐名退休；按实际父母确认待产占位后继续下一名，出生及归岗后台跟踪；电台新人仍由现有新人遣散配置处理。');
   };
   const beforeIncidents = task.collection.beforeIncidents;
   task.collection.beforeIncidents = async () => {

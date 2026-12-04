@@ -7,7 +7,8 @@ const shelterCollectionScripts = [
   'stewardship/leveling/integration.js',
   'stewardship/retirement/policy.js', 'stewardship/retirement/state.js',
   'stewardship/retirement/actions.js', 'stewardship/retirement/cleanup.js',
-  'stewardship/retirement/placement.js', 'stewardship/retirement/runner.js', 'stewardship/retirement/integration.js'
+  'stewardship/retirement/placement.js', 'stewardship/retirement/pipeline.js', 'stewardship/retirement/settlement.js',
+  'stewardship/retirement/runner.js', 'stewardship/retirement/integration.js'
 ];
 
 // 面板逻辑单独维护，托管主面板只调用 initialize / update / refresh / options。

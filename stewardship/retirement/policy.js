@@ -66,9 +66,9 @@ function shelterRetirementSameParents(parents, expected) {
   return Array.isArray(parents) && parents.length === 2 && expected.length === 2 && expected.every(id => parents.includes(id));
 }
 
-function shelterRetirementReplacement(runtime, view) {
-  const flow = runtime.flow;
-  const birth = view.state.births.find(item => shelterRetirementSameParents(item.parents, flow.parentIds));
+function shelterRetirementReplacement(runtime, view, flow = runtime.flow) {
+  const birth = view.state.births.find(item => (!flow.birthId || item.id === flow.birthId) &&
+    !(flow.beforeBirthIds ?? []).includes(item.id) && shelterRetirementSameParents(item.parents, flow.parentIds));
   const child = view.state.residents.find(item => item.deadAt === null && !flow.beforeIds.includes(item.id) && shelterRetirementSameParents(item.parents, flow.parentIds));
   return { birth, child };
 }
@@ -82,9 +82,8 @@ function shelterRetirementReady(runtime, view) {
   if (members.some(member => !member || shelterRetirementResidentReason(runtime, view, member, true))) return false;
   if (!runtime.birth.birthPairAllowed(...members) || !shelterRetirementPairActive(view, ...members) ||
       members.some(member => member.roomId !== flow.roomId || !(member.romance.progress >= 1))) return false;
-  // 只有这一组能占用释放的名额时才退休；其他感情组交给既有生育调度处理。
-  if (view.state.residents.some(left => !flow.parentIds.includes(left.id) &&
-      shelterRetirementPairActive(view, left, view.state.residents.find(right => right.id === left.romance?.partnerId)))) return false;
+  // 多组可以同时培养感情，但上一笔退休结果未确认前不再释放人口名额。
+  if (runtime.pending || runtime.flows.some(item => item !== flow && item.phase === 'awaiting-pregnancy')) return false;
   return runtime.birth.populationState().full && !runtime.task.collection.blocksRound();
 }
 
@@ -92,4 +91,21 @@ function shelterRetirementConfirmed(flow, view) {
   return !view.state.residents.some(item => item.id === flow.target.id) && (view.state.legacy?.hall ?? []).some(entry =>
     entry.name === flow.target.name && entry.level === flow.retireLevel && entry.at >= flow.issuedAt &&
     !flow.beforeHall.includes(JSON.stringify(entry)));
+}
+
+// 退休前保存可能接收空位的合格配对，按实际待产父母认领，不假设服务端选择顺序。
+function shelterRetirementEligiblePairs(runtime, view) {
+  const residents = new Map(view.state.residents.map(member => [member.id, member]));
+  return view.state.residents.flatMap(left => {
+    const right = residents.get(left.romance?.partnerId);
+    if (!right || left.id >= right.id || shelterLevelingNameMatches(left) || shelterLevelingNameMatches(right) ||
+        !runtime.birth.birthPairAllowed(left, right) || !shelterRetirementPairActive(view, left, right)) return [];
+    return [{ parentIds: [left.id, right.id], roomId: left.roomId }];
+  });
+}
+
+function shelterRetirementUnclaimedTargets(runtime, view) {
+  const claimed = new Set(runtime.flows.filter(flow => ['preparing', 'awaiting-pregnancy'].includes(flow.phase))
+    .map(flow => flow.target?.id));
+  return shelterRetirementTargets(runtime, view).filter(target => !claimed.has(target.id));
 }
