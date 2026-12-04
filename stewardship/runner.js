@@ -2183,7 +2183,7 @@ function startShelterAuto(intervalSeconds, recallEvents, dismissEnabled, dismiss
       // 人口未满时有合格伴侣的居民留在宿舍，不再调去训练或岗位。
       !awaitingPairingInDorm(resident) &&
       !pendingParents.has(resident.id) && !pairing.has(resident.id) && !protectedResident(resident))
-      .sort((left, right) => total(right) - total(left) || left.id - right.id);
+      .sort((left, right) => shelterCompareResidentPriority(left, right) || total(right) - total(left) || left.id - right.id);
     for (const member of children) {
       if (stopped()) return;
       const resident = view.state.residents.find(item => item.id === member.id);
@@ -2309,7 +2309,7 @@ function startShelterAuto(intervalSeconds, recallEvents, dismissEnabled, dismiss
         return true;
       };
       const candidates = view.state.residents.filter(eligible)
-        .sort((left, right) => right.stats.end - left.stats.end || total(right) - total(left) || left.id - right.id);
+        .sort((left, right) => shelterCompareResidentPriority(left, right) || right.stats.end - left.stats.end || total(right) - total(left) || left.id - right.id);
       for (const resident of candidates) {
         if (free <= 0 || stopped()) break;
         const current = view.state.residents.find(item => item.id === resident.id);

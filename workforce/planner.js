@@ -884,12 +884,7 @@ function drainWorkforceSteps(steps) {
 
 function* planWorkforceSteps(view, options = {}) {
   const model = workforceModel(view, options);
-  let assignments;
-  if (model.options.strategy === 'highest') {
-    assignments = planWorkforceHighest(view, model.options, model).assignments;
-  } else {
-    assignments = yield* planWorkforceProductionSteps(view, model);
-  }
+  const assignments = yield* planWorkforcePrioritySteps(view, model);
   const ids = new Set();
   for (const assignment of assignments) {
     if (ids.has(assignment.residentId) || !model.workers.some(worker => worker.id === assignment.residentId) ||
@@ -942,7 +937,7 @@ function workforceContext(view, options) {
   const keys = ['str', 'per', 'end', 'cha', 'int', 'agi', 'lck'];
   return JSON.stringify({
     residents: [...view.state.residents].sort((a, b) => a.id - b.id).map(resident => [resident.id,
-      resident.adultAt <= view.serverTime, Boolean(resident.away), resident.deadAt, resident.familyCooldownUntil > view.serverTime,
+      shelterResidentPriority(resident), resident.adultAt <= view.serverTime, Boolean(resident.away), resident.deadAt, resident.familyCooldownUntil > view.serverTime,
       resident.outfitId, resident.happiness, Boolean(resident.locked), Boolean(resident.giftOffer), keys.map(key => resident.stats[key])]),
     rooms: [...view.state.rooms].sort((a, b) => a.id - b.id).map(room => [room.id, room.type, room.width, room.level, room.floor, room.col,
       room.builtAt <= view.serverTime, room.upgradeAt, workforceIncidentBlocksAutomation(room, view), Boolean(room.unpowered), room.trainStat, Boolean(room.craft)]),
@@ -982,10 +977,9 @@ function planRoomUpgrade(view, excludedIds = new Set()) {
         if (resource === 'parts' && model.net([...assignments, { residentId: worker.id, roomId: target.id }]).scrap < 0) continue;
         const gain = model.rate(worker, target) - model.rate(worker, origin);
         if (gain <= 0) continue;
-        // 优先等级差大的迁移，其次选产出提升最大的人，最后按 ID 稳定排序。
+        // 先考虑普通居民，同类优先等级差大的迁移，再比较产出提升和 ID。
         const score = [target.level - origin.level, gain, -worker.id];
-        if (!best || score[0] > best.score[0] || score[0] === best.score[0] &&
-            (score[1] > best.score[1] || score[1] === best.score[1] && score[2] > best.score[2])) {
+        if (shelterPreferResidentCandidate(worker, score, best?.worker, best?.score)) {
           best = { worker, origin, target, score };
         }
       }
@@ -1027,14 +1021,7 @@ function planResourceBalance(view, excludedIds = new Set()) {
     const deficits = deficitsKeys.filter(key => net[key] < 0).sort((left, right) => net[left] - net[right]);
     if (!deficits.length) break;
     let best = null;
-    // 逐项比较：缺口大的资源优先，同一资源优先等级高的工作地点，再比较产出增益。
-    const better = (left, right) => {
-      for (let index = 0; index < left.length; index++) {
-        if (left[index] !== right[index]) return left[index] > right[index];
-      }
-      return false;
-    };
-    const same = (left, right) => left.every((value, index) => value === right[index]);
+    // 先考虑普通居民，同类继续比较资源缺口、房间等级和产出增益。
     for (const resident of view.state.residents) {
       if (!atHome(resident) || questTeams.has(resident.id) || excludedIds.has(resident.id)) continue;
       const origin = roomById.get(positions.get(resident.id));
@@ -1051,7 +1038,7 @@ function planResourceBalance(view, excludedIds = new Set()) {
           if (gain <= 0) continue;
           // 同产品优先等级高的房间；缺口相同时优先从废料回收站调人，再比较产出增益。
           const score = [deficits.length - resourceIndex, room.level, -(originOrder[origin.type] ?? 9), gain, -loss];
-          if (!best || better(score, best.score) || same(score, best.score) && resident.id < best.resident.id) {
+          if (shelterPreferResidentCandidate(resident, score, best?.resident, best?.score)) {
             best = { resident, origin, room, score };
           }
         }

@@ -16,7 +16,7 @@ function planShelterGod(view, excludedIds = new Set(), onlyFinishedTraining = fa
   const questTeams = new Set((Array.isArray(view.state.quests) ? view.state.quests : [])
     .flatMap(run => Array.isArray(run.team) ? run.team : []));
   const workers = residents.filter(resident => resident.away === null && resident.deadAt === null &&
-    resident.adultAt <= now && !questTeams.has(resident.id));
+    resident.adultAt <= now && !questTeams.has(resident.id)).sort(shelterCompareResidentPriority);
   const positions = new Map(workers.map(resident => [resident.id, resident.roomId]));
   // 岗位模型只构建一次；逐个居民重新构建会在快速检查里造成明显的整轮停顿。
   const model = typeof workforceModel === 'function' ? workforceModel(view) : null;
@@ -159,7 +159,7 @@ function planShelterGod(view, excludedIds = new Set(), onlyFinishedTraining = fa
     // 刚被资源补缺、配对等流程搬过的居民本轮不再转岗，避免同一个人被连续搬两次。
     if (excludedIds.has(resident.id)) return false;
     return true;
-  }).sort((left, right) => total(right) - total(left) || left.id - right.id);
+  }).sort((left, right) => shelterCompareResidentPriority(left, right) || total(right) - total(left) || left.id - right.id);
   // 训练不产出：抽人前先确认电力、食物、净水不会因此转负，保证资源缺口优先。
   const critical = ['power', 'food', 'water'];
   for (const resident of candidates) {

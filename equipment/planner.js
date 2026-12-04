@@ -110,29 +110,36 @@ function planShelterEquipment(view, options = { weapons: true, outfits: true }) 
   const targets = candidates.map(resident => ({ residentId: resident.id, weaponId: resident.weaponId, outfitId: resident.outfitId }));
   const targetById = new Map(targets.map(target => [target.residentId, target]));
   if (options.outfits && candidates.length) {
-    const outfits = available.filter(item => item.slot === 'outfit');
-    const count = candidates.length;
-    // 总岗位属性优先，其次战斗属性、七项总加成；同分尽量保留当前穿戴。
-    const totalWeight = count + 1;
-    const combatWeight = (119 * count + 1) * totalWeight;
-    const jobWeight = (51 * count + 1) * combatWeight;
-    if (!Number.isSafeInteger((17 * jobWeight + 51 * combatWeight + 119 * totalWeight + 1) * count)) {
-      throw new Error('居民数量超出装备分配的计算范围');
-    }
-    const scores = candidates.map(resident => {
-      const stat = production[rooms.get(resident.roomId)?.type];
-      return [...outfits, ...new Array(count).fill(null)].map(item => {
-        const job = stat ? gain(resident, item, stat) : 0;
-        const battle = ['str', 'end', 'agi'].reduce((sum, key) => sum + gain(resident, item, key), 0);
-        const total = keys.reduce((sum, key) => sum + gain(resident, item, key), 0);
-        return job * jobWeight + battle * combatWeight + total * totalWeight + Number(resident.outfitId === (item?.id ?? null));
+    const taken = new Set();
+    for (const group of shelterResidentPriorityGroups(candidates)) {
+      const outfits = available.filter(item => item.slot === 'outfit' && !taken.has(item.id));
+      const count = group.length;
+      // 总岗位属性优先，其次战斗属性、七项总加成；同分尽量保留当前穿戴。
+      const totalWeight = count + 1;
+      const combatWeight = (119 * count + 1) * totalWeight;
+      const jobWeight = (51 * count + 1) * combatWeight;
+      if (!Number.isSafeInteger((17 * jobWeight + 51 * combatWeight + 119 * totalWeight + 1) * count)) {
+        throw new Error('居民数量超出装备分配的计算范围');
+      }
+      const scores = group.map(resident => {
+        const stat = production[rooms.get(resident.roomId)?.type];
+        return [...outfits, ...new Array(count).fill(null)].map(item => {
+          const job = stat ? gain(resident, item, stat) : 0;
+          const battle = ['str', 'end', 'agi'].reduce((sum, key) => sum + gain(resident, item, key), 0);
+          const total = keys.reduce((sum, key) => sum + gain(resident, item, key), 0);
+          return job * jobWeight + battle * combatWeight + total * totalWeight + Number(resident.outfitId === (item?.id ?? null));
+        });
       });
-    });
-    matchShelterOutfits(scores).forEach((column, index) => { targets[index].outfitId = outfits[column]?.id ?? null; });
+      matchShelterOutfits(scores).forEach((column, index) => {
+        const item = outfits[column];
+        targetById.get(group[index].id).outfitId = item?.id ?? null;
+        if (item) taken.add(item.id);
+      });
+    }
   }
   if (options.weapons) {
     const ordered = [...candidates].sort((left, right) =>
-      Number(rooms.get(right.roomId)?.type === 'door') - Number(rooms.get(left.roomId)?.type === 'door') ||
+      shelterCompareResidentPriority(left, right) || Number(rooms.get(right.roomId)?.type === 'door') - Number(rooms.get(left.roomId)?.type === 'door') ||
       combat(right, items.get(targetById.get(right.id).outfitId)) - combat(left, items.get(targetById.get(left.id).outfitId)) || left.id - right.id);
     const weapons = available.filter(item => item.slot === 'weapon').sort((left, right) =>
       right.damage[0] + right.damage[1] - left.damage[0] - left.damage[1] || left.id - right.id);
@@ -164,7 +171,7 @@ function shelterEquipmentContext(view) {
   const model = shelterEquipmentModel(view);
   return JSON.stringify({
     residents: [...model.residents.values()].sort((left, right) => left.id - right.id).map(resident => [resident.id,
-      resident.roomId, resident.adultAt <= view.serverTime, resident.away, resident.deadAt, Boolean(resident.locked), Boolean(resident.giftOffer), model.keys.map(key => resident.stats[key])]),
+      shelterResidentPriority(resident), resident.roomId, resident.adultAt <= view.serverTime, resident.away, resident.deadAt, Boolean(resident.locked), Boolean(resident.giftOffer), model.keys.map(key => resident.stats[key])]),
     rooms: [...model.rooms.values()].sort((left, right) => left.id - right.id).map(room => [room.id, room.type, shelterEquipmentIncidentBlocks(room, view.serverTime)]),
     items: [...model.items.values()].sort((left, right) => left.id - right.id).map(item => [item.id, item.slot,
       item.slot === 'weapon' ? item.damage : model.keys.map(key => item.bonus[key] ?? 0)])

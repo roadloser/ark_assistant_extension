@@ -1,4 +1,4 @@
-// 自动穿戴服装：按居民当前房间所需的属性，给每人分配加成最高的服装。
+// 自动穿戴服装：先满足普通居民，@ 和亲本使用剩余服装，同类按当前岗位比较加成。
 // 服装是全局稀缺资源：混合属性服装（如耐力+力量）按“对各自岗位最有用”的居民排序分配，
 // 不再因为当前持有者能用就永久锁死；外出或倒下居民身上的服装无法转交。
 // 同分时优先大房间/高等级房间，其次保持当前持有者，避免每轮来回换装。每轮只返回与现状不同的操作。
@@ -69,7 +69,7 @@ function planOutfits(view) {
       });
     }
   }
-  pairs.sort((left, right) => right.score - left.score || right.priority - left.priority ||
+  pairs.sort((left, right) => shelterCompareResidentPriority(left.resident, right.resident) || right.score - left.score || right.priority - left.priority ||
     right.keep - left.keep || left.resident.id - right.resident.id || left.item.id - right.item.id);
   const takenItems = new Set(), assigned = new Map();
   for (const pair of pairs) {

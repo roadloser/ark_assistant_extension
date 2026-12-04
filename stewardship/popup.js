@@ -247,7 +247,7 @@ godEnabled.addEventListener('change', () => {
 renderUpgradeOrder();
 async function refreshGodParents() {
   godStatus.textContent = '正在读取造神亲本训练情况…';
-  await chrome.scripting.executeScript({ target: { tabId }, files: ['workforce/planner.js', 'stewardship/god-plan.js'] });
+  await chrome.scripting.executeScript({ target: { tabId }, files: ['shared/resident-priority.js', 'workforce/planner.js', 'stewardship/god-plan.js'] });
   const [result] = await chrome.scripting.executeScript({ target: { tabId }, func: async options => {
     const response = await fetch('/api/shelter', { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(15000) });
     if (!response.ok || response.redirected) throw new Error('读取训练情况失败或登录已失效');
@@ -395,7 +395,7 @@ settings.addEventListener('submit', async event => {
         ? await chrome.storage.local.get('shelterTargetProgress').catch(() => ({}))
         : {};
       const shelterTargetProgress = storedTarget.shelterTargetProgress ?? null;
-      await chrome.scripting.executeScript({ target: { tabId }, files: ['stewardship/log-bridge.js', 'stewardship/upgrade-plan.js', 'stewardship/target-plan.js', 'workforce/planner.js', 'workforce/gear.js', 'stewardship/god-plan.js', ...shelterCollectionScripts, 'stewardship/runner.js'] });
+      await chrome.scripting.executeScript({ target: { tabId }, files: ['stewardship/log-bridge.js', 'stewardship/upgrade-plan.js', 'stewardship/target-plan.js', 'shared/resident-priority.js', 'workforce/planner.js', 'workforce/priority-planner.js', 'workforce/gear.js', 'stewardship/god-plan.js', ...shelterCollectionScripts, 'stewardship/runner.js'] });
       await chrome.scripting.executeScript({ target: { tabId }, func: (seconds, events, dismiss, total, statEnabled, statKey, stat, rescues, rescue, mode, god, birth, quest, training, upgrade, dig, order, craft, targetOn, room, count, targetTraining, population, storedTargetProgress, craftMulti, craftStat, collection) => { startShelterAuto(seconds, events, dismiss, total, statEnabled, statKey, stat, rescues, rescue, mode, god, birth, quest, training, upgrade, dig, order, craft, targetOn, room, count, targetTraining, population, storedTargetProgress, craftMulti, craftStat, collection); }, args: [Number(interval.value), Number(recall.value), dismissNewcomers.checked && dismissEnabled.checked, Number(dismissTotal.value), dismissNewcomers.checked && dismissStatEnabled.checked, dismissStatKey.value, Number(dismissStat.value), Number(rescueCount.value), rescueEnabled.checked, rescueAuto.checked ? 'auto' : 'workers', godEnabled.checked, birthEnabled.checked, questEnabled.checked, trainingOptions(), upgradeEnabled.checked, upgradeDigEnabled.checked, upgradeOrder, upgradeEnabled.checked && upgradeCraftEnabled.checked, targetEnabled.checked, targetRoom.value, Number(targetCount.value), targetStat.value, { enabled: populationEnabled.checked, total: Number(populationTotal.value), minIdle: Number(populationMinIdle.value) }, shelterTargetProgress, upgradeEnabled.checked && upgradeCraftEnabled.checked && upgradeCraftMultiEnabled.checked, upgradeEnabled.checked && upgradeCraftEnabled.checked ? upgradeCraftStat.value : '', collection] });
       chrome.runtime.sendMessage({ type: 'fengbao-shelter-log-watch', tabId, running: true }).catch(() => {});
     }
