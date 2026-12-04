@@ -156,8 +156,8 @@ function startShelterAuto(intervalSeconds, recallEvents, dismissEnabled, dismiss
   const wait = ms => new Promise(resolve => { task.wake = resolve; task.timer = setTimeout(resolve, ms); });
   let view;
   initializeShelterCollection(task, collectionOptions, { getView: () => view, setView: data => { view = data; },
-    read, act, assertView, log, logQuiet, stopped, storage: logStorage, blocked: () => incidentsBlockAutomation(),
-    otherProtected: () => shelterLevelingOtherProtected(task, view) });
+    read, act, assertView, log, logQuiet, stopped, storage: logStorage, blocked: () => Boolean(task.incidentRestore),
+    incidentsActive: () => view.state.rooms.some(blockingIncident), otherProtected: () => shelterLevelingOtherProtected(task, view) });
   // 00:00–07:59 掠夺者不推进。夜间大门事件仍保留在服务器数据里，
   // 但它不阻塞生产；白天恢复为必须优先处理的事故。
   function frozenDoorRaiders(room) {

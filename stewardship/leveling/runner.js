@@ -6,9 +6,12 @@ async function runShelterLevelingRound(runtime, context) {
   try {
     let view = context.getView();
     await runtime.reconcileSavedPositions(view);
-    if (runtime.hasPending() && !await runtime.restore()) return;
+    if (runtime.hasPending()) {
+      if (context.incidentsActive()) { runtime.message = '事故处理中，保留练级归岗记录'; return; }
+      if (!await runtime.restore()) return;
+    }
     view = context.getView();
-    if (context.blocked()) { runtime.message = '事件或归岗处理中，等待后再练级'; return; }
+    if (context.blocked()) { runtime.message = '事件归岗恢复处理中，等待后再练级'; return; }
     let selection = shelterLevelingSelection(view, runtime.options);
     const showTargets = () => {
       view = context.getView();
@@ -23,7 +26,7 @@ async function runShelterLevelingRound(runtime, context) {
     if (!available.length) {
       runtime.state = selection.matched.length && selection.matched.every(resident => resident.xp >= shelterLevelingTargetExperience(resident)) ? 'completed' : 'idle';
       runtime.message = selection.targets.length ? '当前没有可调动的未达目标居民，本轮沿用普通自动收获' : '当前没有未达目标的居民，本轮沿用普通自动收获';
-      if (!runtime.hasPending() && !context.stopped()) {
+      if (!runtime.hasPending() && !context.stopped() && !context.incidentsActive()) {
         const result = await context.act({ type: 'collect_all' }, 'leveling-fallback');
         if (result) runtime.message += '，已完成普通收取';
       }
@@ -129,7 +132,7 @@ async function runShelterLevelingRound(runtime, context) {
     showTargets();
     const stillEligible = selection.targets.filter(resident => !shelterLevelingResidentReason(view, resident, runtime));
     const unprocessedBeforeFallback = roundRooms.some(room => room.status === 'pending' || room.status === 'deferred');
-    if (!stillEligible.length && unprocessedBeforeFallback && !context.stopped() && !context.blocked()) {
+    if (!stillEligible.length && unprocessedBeforeFallback && !context.stopped() && !context.blocked() && !context.incidentsActive()) {
       if (await runtime.restore() && !runtime.hasPending()) {
         const result = await context.act({ type: 'collect_all' }, 'leveling-fallback');
         if (result) {
