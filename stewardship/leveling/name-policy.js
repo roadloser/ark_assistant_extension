@@ -1,7 +1,7 @@
 function normalizeShelterCollectionOptions(options = {}) {
   const mode = options.mode ?? 'normal';
   if (!['normal', 'leveling'].includes(mode)) throw new Error('练级配置无效');
-  return { mode, prefix: '@' };
+  return { mode, prefix: '@', retirementEnabled: mode === 'leveling' && options.retirementEnabled === true };
 }
 
 function shelterLevelingTargetLevel(resident) {

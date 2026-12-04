@@ -25,16 +25,18 @@ function initializeShelterCollection(task, options, context) {
     await task.collection.reconcileSavedPositions(context.getView());
     const incidentsActive = context.getView().state.rooms.some(room => workforceIncidentBlocksAutomation(room, context.getView()));
     if (task.collection.hasPending() && !incidentsActive) await task.collection.finishStop();
-    if (task.collectionOptions.mode === 'normal' && !task.collection.hasPending()) await context.act({ type: 'collect_all' });
+    reportShelterLevelingReturns(task.collection, context);
+    if (task.collectionOptions.mode === 'normal' && !task.collection.blocksRound()) await context.act({ type: 'collect_all' });
   };
   task.collection.afterIncidents = async () => {
     if (task.collectionOptions.mode === 'leveling') await task.collection.runRound();
-    return !task.collection.hasPending();
+    return !task.collection.blocksRound();
   };
   task.collection.beforeQuick = async () => {
     if (!task.collection.hasPending()) return false;
     await context.read();
     if (!context.getView().state.rooms.some(room => workforceIncidentBlocksAutomation(room, context.getView()))) await task.collection.finishStop();
-    return task.collection.hasPending();
+    reportShelterLevelingReturns(task.collection, context);
+    return task.collection.blocksRound();
   };
 }

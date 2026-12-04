@@ -1,7 +1,7 @@
 function startShelterAuto(intervalSeconds, recallEvents, dismissEnabled, dismissTotal, dismissStatEnabled = false, dismissStatKey = 'end', dismissStat = 4, rescueCount = 3, rescueEnabled = true, rescueMode = 'auto', godEnabled = false, birthEnabled = false, questEnabled = false, trainingOptions = {}, upgradeEnabled = false, upgradeDigEnabled = false, upgradeOrder = [], craftOutfitsEnabled = false, targetEnabled = false, targetRoom = '', targetCount = 0, targetStat = 'str', populationOptions = {}, targetProgress = null, craftMultiEnabled = false, craftOutfitStat = '', collectionOptions = {}) {
   const previous = globalThis.__fengbaoShelterAuto;
   if (previous?.running) return;
-  if (previous?.collection?.hasPending()) throw new Error('请先点击继续练级归岗，完成后再开启托管');
+  if (shelterLevelingRestartBlocked(previous?.collection)) throw new Error('请先点击继续练级归岗，完成后再开启托管');
   collectionOptions = normalizeShelterCollectionOptions(collectionOptions);
   if (globalThis.__fengbaoWorkAssignment?.running || globalThis.__fengbaoDormAssignment?.running ||
       globalThis.__fengbaoEquipmentAssignment?.running || globalThis.__fengbaoResidentRename?.running) return;
@@ -155,9 +155,16 @@ function startShelterAuto(intervalSeconds, recallEvents, dismissEnabled, dismiss
   const stopError = () => Object.assign(new Error('托管已停止'), { stopped: true });
   const wait = ms => new Promise(resolve => { task.wake = resolve; task.timer = setTimeout(resolve, ms); });
   let view;
-  initializeShelterCollection(task, collectionOptions, { getView: () => view, setView: data => { view = data; },
+  const collectionContext = { getView: () => view, setView: data => { view = data; },
     read, act, assertView, log, logQuiet, stopped, storage: logStorage, blocked: () => Boolean(task.incidentRestore),
-    incidentsActive: () => view.state.rooms.some(blockingIncident), otherProtected: () => shelterLevelingOtherProtected(task, view) });
+    incidentsActive: () => view.state.rooms.some(blockingIncident), otherProtected: () => shelterLevelingOtherProtected(task, view) };
+  initializeShelterCollection(task, collectionOptions, collectionContext);
+  const placeBirthPair = createShelterAutoBirthPlacement(task, collectionContext, {
+    birthPairAllowed, safeBirthRoom, rememberReturn, pairKey, returnPairedParents
+  });
+  initializeShelterRetirement(task, collectionOptions, collectionContext, {
+    birthPairAllowed, availableForNewBirth, selectBirthPairs, freePairSlots, safeBirthRoom, populationState
+  });
   // 00:00–07:59 掠夺者不推进。夜间大门事件仍保留在服务器数据里，
   // 但它不阻塞生产；白天恢复为必须优先处理的事故。
   function frozenDoorRaiders(room) {
@@ -230,7 +237,7 @@ function startShelterAuto(intervalSeconds, recallEvents, dismissEnabled, dismiss
   async function read() {
     let last;
     for (let attempt = 1; attempt <= 3; attempt++) {
-      if (stopped() && !task.collection?.cleanup) throw stopError();
+      if (stopped() && !task.collection?.cleanup && !task.retirement?.cleanup) throw stopError();
       try {
         const response = await fetch('/api/shelter', { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(20000) });
         if (response.redirected || response.status === 401 || response.status === 403) throw fatal('登录已失效');
@@ -251,6 +258,7 @@ function startShelterAuto(intervalSeconds, recallEvents, dismissEnabled, dismiss
     throw last;
   }
   async function act(action, mode = '') {
+    if (task.retirement?.intercepts(action, mode)) return task.retirement.dispatch(action, mode);
     if (task.collection?.intercepts(action, mode)) return task.collection.dispatch(action, mode);
     if (action.type === 'rush') throw new Error('已禁用星核汽水加速');
     if (stopped()) return false;
@@ -1186,24 +1194,7 @@ function startShelterAuto(intervalSeconds, recallEvents, dismissEnabled, dismiss
         const pairIndex = pairs.findIndex(members => safeBirthRoom(room.id, members));
         if (pairIndex === -1) break;
         const [left, right] = pairs.splice(pairIndex, 1)[0];
-        for (const member of [left, right]) { rememberReturn(member, task.parentReturns, 'birth'); task.parentReturns.find(entry => entry.residentId === member.id && entry.status === 'waiting').groupKey = pairKey(left, right); }
-        for (const member of [left, right]) {
-          const resident = view.state.residents.find(item => item.id === member.id);
-          if (!resident || resident.deadAt !== null || resident.away !== null || resident.adultAt > view.serverTime ||
-              resident.romance || resident.familyCooldownUntil > view.serverTime || resident.happiness < 50) {
-            throw new Error('自动配对的居民状态已变化，跳过本轮');
-          }
-          if (resident.roomId === room.id) continue;
-          if (!await act({ type: 'assign', residentId: resident.id, roomId: room.id }, 'pair')) return;
-          if (view.state.residents.find(item => item.id === resident.id)?.roomId !== room.id) throw new Error('自动配对入住结果未确认');
-        }
-        for (const id of [left.id, right.id]) if (!task.autoParents.includes(id)) task.autoParents.push(id);
-        // 配对后两人已离开生产岗位，生育结束回岗或配对失效后需要重新安排，不再沿用旧记录。
-        task.autoAssigned = task.autoAssigned.filter(id => id !== left.id && id !== right.id);
-        // 记录配对宿舍，待产记录出现后由 returnParents 释放父母回岗。
-        if (!task.autoPairs.some(pair => pair.ids.includes(left.id) && pair.ids.includes(right.id))) {
-          task.autoPairs.push({ roomId: room.id, ids: [left.id, right.id] });
-        }
+        if (!await placeBirthPair({ ids: [left.id, right.id], roomId: room.id })) continue;
         free--;
         log(`自动生育：${left.name}#${left.id} ＋ ${right.name}#${right.id} → ${room.floor} 层 ${room.level} 级宿舍（房间 ${room.id}）。`);
       }
@@ -2764,6 +2755,8 @@ function startShelterAuto(intervalSeconds, recallEvents, dismissEnabled, dismiss
     await read();
     if (stopped()) return;
     if (await handleIncidents() || stopped()) return;
+    await task.retirement.step();
+    if (stopped()) return;
     await returnPairedParents();
     if (stopped()) return;
     if (incidentsBlockAutomation()) return;
@@ -3061,9 +3054,9 @@ function startShelterAuto(intervalSeconds, recallEvents, dismissEnabled, dismiss
         // 成年子代、待产父母、练满训练项的居民和装备不必等完整间隔：等待期间每 30 秒快速检查一次。
         // 只开自动周常或造神计划时也每 30 秒检查，及时编队出发、撤出练满的居民。
         while (!stopped() && Date.now() < nextAt) {
-          await wait(Math.min(task.birthEnabled || task.questEnabled || godEnabled || task.upgradeEnabled || task.targetEnabled || task.parentReturns.length || task.incidentSnapshot?.length || task.incidentRestore || task.collection.hasPending() ? 30000 : intervalSeconds * 1000, nextAt - Date.now()));
+          await wait(Math.min(task.retirement.needsQuick() || task.birthEnabled || task.questEnabled || godEnabled || task.upgradeEnabled || task.targetEnabled || task.parentReturns.length || task.incidentSnapshot?.length || task.incidentRestore || task.collection.hasPending() ? 30000 : intervalSeconds * 1000, nextAt - Date.now()));
           if (stopped()) break;
-          if (!task.birthEnabled && !task.questEnabled && !godEnabled && !task.upgradeEnabled && !task.targetEnabled && !task.parentReturns.length && !task.incidentSnapshot?.length && !task.incidentRestore && !task.collection.hasPending()) continue;
+          if (!task.retirement.needsQuick() && !task.birthEnabled && !task.questEnabled && !godEnabled && !task.upgradeEnabled && !task.targetEnabled && !task.parentReturns.length && !task.incidentSnapshot?.length && !task.incidentRestore && !task.collection.hasPending()) continue;
           if (globalThis.__fengbaoDormAssignment?.running || globalThis.__fengbaoWorkAssignment?.running ||
               globalThis.__fengbaoEquipmentAssignment?.running || globalThis.__fengbaoResidentRename?.running) continue;
           task.cycleRunning = true;
@@ -3073,6 +3066,7 @@ function startShelterAuto(intervalSeconds, recallEvents, dismissEnabled, dismiss
             else {
               await read();
               if (await handleIncidents() || stopped()) continue;
+              await task.retirement.step();
               if (!stopped()) await returnPairedParents();
               if (!stopped()) await handleWeeklyQuests();
             }
@@ -3096,6 +3090,7 @@ function startShelterAuto(intervalSeconds, recallEvents, dismissEnabled, dismiss
       log(`托管已停止：${error.message}。已执行操作保留，请检查游戏页面。`);
     } finally {
       await task.collection.finishStop();
+      await task.retirement.finishStop();
       clearTimeout(task.timer);
       clearTimeout(logTimer);
       flushLogs();

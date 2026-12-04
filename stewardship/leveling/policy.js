@@ -55,16 +55,16 @@ function shelterLevelingReservedOccupancy(view, roomId, exceptIds = new Set(), r
   return ids.size;
 }
 
-// 只将本实例已成功腾到休息区的原居民预约借给练级目标。
-// 只忽略虚拟预约，实际在岗者仍计入；全局保护及其他任务的预约保持原样。
+// 本轮已确认离岗的己方预约可供临时借用，原岗记录仍保留用于恢复。
+// 只忽略虚拟预约，实际在岗者仍计入；其他任务的预约保持原样。
 function shelterLevelingReleasedReservations(view, roomId, runtime) {
   return new Set(runtime.entries.filter(entry => entry.owner === 'leveling' && entry.sessionId === runtime.sessionId &&
-    entry.kind === 'worker' && entry.status === 'waiting' && entry.originalRoomId === roomId && entry.expectedRoomId === null &&
-    view.state.residents.some(resident => resident.id === entry.residentId && resident.roomId === null))
+    ['target', 'worker'].includes(entry.kind) && entry.status === 'waiting' && entry.originalRoomId === roomId &&
+    view.state.residents.some(resident => resident.id === entry.residentId && resident.roomId === entry.expectedRoomId && resident.roomId !== roomId))
     .map(entry => entry.residentId));
 }
 
-function shelterLevelingRoomAvailability(view, room, targets, runtime) {
+function shelterLevelingCollectionReason(view, room) {
   if (!room) return '房间已不存在';
   if (!shelterLevelingBatchSizes[room.type]) return '房间类型不支持练级收取';
   const roomReasons = workforceRoomReasons(room, view.serverTime);
@@ -74,11 +74,17 @@ function shelterLevelingRoomAvailability(view, room, targets, runtime) {
   const handies = view.state.handies ?? [];
   if (handies.some(handy => !Number.isInteger(handy.floor))) return '管家楼层数据不完整';
   if (handies.some(handy => handy.floor === room.floor)) return '游戏管家负责该楼层';
+  return '';
+}
+
+function shelterLevelingRoomAvailability(view, room, targets, runtime) {
+  const reason = shelterLevelingCollectionReason(view, room);
+  if (reason) return reason;
   const targetIds = new Set(targets.map(resident => resident.id));
   const count = shelterLevelingReservedOccupancy(view, room.id, targetIds, shelterLevelingReleasedReservations(view, room.id, runtime));
   const needed = Math.max(0, count + targets.length - room.width * 2);
   const workers = view.state.residents.filter(resident => resident.roomId === room.id && !targetIds.has(resident.id) &&
-    !runtime.protectedIds(view).has(resident.id) && !shelterLevelingResidentReason(view, resident, runtime) &&
+    !runtime.activeIds.has(resident.id) && !shelterLevelingResidentReason(view, resident, runtime) &&
     !shelterCoordination(view).entries.some(entry => entry.residentId === resident.id))
     .sort((left, right) => left.id - right.id);
   if (workers.length < needed) return '没有可安全暂移的居民腾出所需岗位';

@@ -1,6 +1,6 @@
 const savedSettings = bindPersistentSettings('stewardship', [
   'interval', 'recall-events',
-  'collection-leveling',
+  'collection-leveling', 'collection-retirement',
   'rescue-enabled', 'rescue-mode-auto', 'rescue-mode-workers', 'rescue-count',
   'dismiss-newcomers-enabled', 'dismiss-enabled', 'dismiss-total',
   'dismiss-stat-enabled', 'dismiss-stat-key', 'dismiss-stat',

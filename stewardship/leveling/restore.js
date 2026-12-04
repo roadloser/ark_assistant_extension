@@ -13,7 +13,7 @@ async function restoreShelterLeveling(runtime, context, exceptRoomId = undefined
     if (!resident) { entry.status = 'cancelled'; entry.note = '居民已不存在'; continue; }
     if (resident.roomId === entry.originalRoomId) { entry.status = 'returned'; entry.note = ''; continue; }
     if (resident.roomId !== entry.expectedRoomId) { entry.status = 'cancelled'; entry.note = '居民已被手动调岗，交还控制'; continue; }
-    const reason = shelterLevelingResidentReason(view, resident, runtime, true);
+    const reason = runtime.residentReason ? runtime.residentReason(view, resident, true) : shelterLevelingResidentReason(view, resident, runtime, true);
     if (reason) { entry.note = reason; continue; }
     const room = view.state.rooms.find(item => item.id === entry.originalRoomId);
     const reasons = entry.originalRoomId === null ? [] : workforceRoomReasons(room, view.serverTime);
@@ -22,20 +22,22 @@ async function restoreShelterLeveling(runtime, context, exceptRoomId = undefined
     if (reasons.length) {
       entry.note = reasons.join('、');
       // 先释放临时房名额，让该房原居民可以回去，原岗预约仍保留。
-      if (resident.roomId !== null && entry.kind === 'target') await runtime.move(entry, null, true);
+      if (resident.roomId !== null && (entry.kind === 'target' || runtime.stageBlockedReturn?.(entry, resident, view))) await runtime.move(entry, null, true);
       continue;
     }
     if (await runtime.move(entry, entry.originalRoomId, true)) {
       entry.status = 'returned'; entry.note = '';
-      context.log(`指定居民练级：${resident.name}已回${entry.originalRoomId === null ? '休息区' : '原岗位'}。`);
+      context.log(`${runtime.restoreLabel ?? '指定居民练级'}：${resident.name}已回${entry.originalRoomId === null ? '休息区' : '原岗位'}。`);
     }
   }
   const relevant = runtime.entries.filter(entry => entry.status === 'waiting' &&
     (restoringAll || entry.kind !== 'target' && entry.originalRoomId !== exceptRoomId || targetsOnly?.has(entry.residentId)));
   if (relevant.length) {
-    runtime.state = 'blocked';
-    runtime.message = '已暂停，待归岗：' + relevant.map(entry => `${entry.name}：${entry.note || '等待恢复'}`).join('；');
-    return false;
+    const blocked = relevant.some(entry => !runtime.returnDeferred?.(entry, view));
+    runtime.state = blocked ? 'blocked' : 'waiting-return';
+    runtime.message = (blocked ? '已暂停，待归岗：' : '已保留原岗记录并暂缓归岗，不影响继续练级：') +
+      relevant.map(entry => `${entry.name}：${entry.note || '等待恢复'}`).join('；');
+    return !blocked;
   }
   if (restoringAll) runtime.entries = runtime.entries.filter(entry => entry.status === 'waiting');
   runtime.state = runtime.hasPending() ? 'collecting' : 'idle';

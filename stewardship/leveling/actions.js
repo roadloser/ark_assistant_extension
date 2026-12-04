@@ -10,10 +10,14 @@ function createShelterLevelingActions(runtime, context) {
           body: JSON.stringify({ action: pending.action, idempotencyKey: pending.key })
         });
         const data = await response.json().catch(() => ({}));
-        if (response.redirected || response.status === 401 || response.status === 403) throw Object.assign(new Error('登录已失效'), { permanent: true });
+        if (response.redirected || response.status === 401 || response.status === 403) throw Object.assign(new Error('登录已失效'), { permanent: true, fatal: true });
         if (!response.ok || data.code === 'retry') {
           const error = new Error(data.error || `练级操作未确认（HTTP ${response.status}）`);
           error.permanent = response.status >= 400 && response.status < 500 && ![408, 429].includes(response.status) && data.code !== 'retry';
+          if (error.permanent && pending.action.type === 'assign' && /房间(?:已)?满|没有空位|位置(?:已)?满/.test(error.message)) {
+            error.code = runtime.assignmentUnavailableCode ?? 'SHELTER_LEVELING_ROOM_UNAVAILABLE';
+            error.assignmentRoomFull = true;
+          }
           throw error;
         }
         context.assertView(data.view);
@@ -22,16 +26,17 @@ function createShelterLevelingActions(runtime, context) {
           const entry = runtime.entries.find(item => item.residentId === pending.action.residentId && item.status === 'waiting');
           if (entry) {
             entry.expectedRoomId = pending.action.roomId;
-            if (entry.kind === 'target' && runtime.savedPositions[entry.residentId]) {
+            if (runtime.savedPositions[entry.residentId]) {
               runtime.savedPositions[entry.residentId].expectedRoomId = entry.expectedRoomId;
               await runtime.persistSavedPositions();
             }
           }
         }
         runtime.pending = null;
+        await runtime.persistPending?.();
         return data;
       } catch (error) {
-        if (error.permanent) { runtime.pending = null; throw error; }
+        if (error.permanent) { runtime.pending = null; await runtime.persistPending?.(); throw error; }
         last = error;
       }
     }
@@ -44,6 +49,7 @@ function createShelterLevelingActions(runtime, context) {
       await context.read();
       runtime.validateAction(action, mode);
       runtime.pending = { action: { ...action }, key: crypto.randomUUID() };
+      await runtime.persistPending?.();
       return request(runtime.pending);
     },
     async reconcile() {
