@@ -22,8 +22,9 @@ function initializeShelterRetirement(task, options, context, birth) {
   };
   const afterIncidents = task.collection.afterIncidents;
   task.collection.afterIncidents = async () => {
-    const done = await afterIncidents();
-    if (done && !context.stopped()) await task.retirement.step();
-    return done;
+    if (context.stopped()) return false;
+    await task.retirement.step();
+    if (context.stopped()) return false;
+    return afterIncidents();
   };
 }
