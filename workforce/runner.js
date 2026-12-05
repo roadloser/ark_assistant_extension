@@ -2,7 +2,7 @@ function startWorkforce(options = {}) {
   if (globalThis.__fengbaoWorkAssignment?.running) return;
   const task = { kind: 'residents', running: true, stopRequested: false, message: '正在读取居民和生产数据…', moved: 0, rooms: [], unavailableRooms: [], excluded: [], rates: null, longTermRates: null, happiness: null, doorGuardRequired: true };
   globalThis.__fengbaoWorkAssignment = task;
-  (async () => {
+  return (async () => {
     let view;
     try {
       task.options = workforceOptions(options);
@@ -24,6 +24,8 @@ function startWorkforce(options = {}) {
         task.unavailableRooms = workforceModel(updated, task.options).unavailableRooms;
         return updated;
       }
+      if (options.equipmentFirst && !await runWorkforceEquipment(task, task.options)) return;
+      if (task.stopRequested) return;
       view = await request();
       const initialModel = workforceModel(view, task.options);
       task.beforeRates = initialModel.net();
@@ -36,7 +38,7 @@ function startWorkforce(options = {}) {
         const percent = Math.max(0, Math.min(99, Math.round(progress.done / progress.total * 100)));
         task.message = `${progressLabels[progress.phase] ?? '正在计算安排…'}（${percent}%）`;
       }
-      task.message = task.options.strategy === 'production' ? '正在按实际产出匹配岗位，并计入电台心情增益与资源收支…' : '正在按最高基础属性安排生产岗位与训练室…';
+      task.message = task.options.incremental ? '正在以当前岗位为起点检查必要调整…' : task.options.strategy === 'production' ? '正在按实际产出匹配岗位，并计入电台心情增益与资源收支…' : '正在按最高基础属性安排生产岗位与训练室…';
       // 分片计算：人数很多时一次性算完会长时间卡住游戏页面，这里按时间片推进并回报进度。
       const plan = await planWorkforceChunked(view, task.options,
         { onProgress: reportPlanProgress, stopped: () => task.stopRequested });
@@ -128,7 +130,7 @@ function startWorkforce(options = {}) {
         const capacityNote = plan.capacity && plan.resting > 0 ?
           `\n门外待命 ${plan.resting} 人（可调成人 ${plan.available} 人；可用生产位置 ${plan.capacity.production} 个已满，` +
           `训练位置 ${plan.capacity.training} 个仅限可训练的人）。先安排普通居民，@ 和 A/B/C/D 亲本使用剩余岗位，同类按所选策略分配；扩建或升级房间后可再次安排。` : '';
-        task.message = `已安排生产 ${plan.production} 人、训练 ${plan.training} 人，实际调动 ${task.moved} 人次。${capacityNote}\n` +
+        task.message = (plan.changed ? `已安排生产 ${plan.production} 人、训练 ${plan.training} 人，实际调动 ${task.moved} 人次。` : '当前岗位无需调整。') + `${capacityNote}\n` +
           (deficits.length ? `电力、食物、净水的即时收支仍为负：${deficits.join('、')}，现有可调人手和房间可能不足，请检查。` : '当前心情下，电力、食物、净水即时收支无亏损。') + '\n' +
           (longDeficits.length ? `心情稳定后的长期估算仍为负：${longDeficits.join('、')}。` : '按心情长期目标估算，电力、食物、净水收支无亏损。') + '\n' +
           (scraps.length ? `废料按当前配置估算为净消耗（${scraps.join('、')}），若废料库存充足可忽略。` : '') +
@@ -143,6 +145,7 @@ function startWorkforce(options = {}) {
       task.happiness = null;
       task.message = `安排已停止：${error.message}\n已确认调动 ${task.moved} 人次；已执行的调动保留，结果未确认的请求不会自动重试。请检查游戏页面。`;
     } finally {
+      task.message = `${task.options?.incremental ? '增量调整' : '完整规划'}：${task.message}`;
       task.running = false;
     }
   })();

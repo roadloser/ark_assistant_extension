@@ -1,12 +1,13 @@
-function startShelterEquipment(options) {
-  if (globalThis.__fengbaoEquipmentAssignment?.running) return;
-  const task = { running: true, stopRequested: false, message: '正在读取装备和居民…', completed: [], excluded: [], total: 0 };
+function startShelterEquipment(options, coordinator = null) {
+  if (globalThis.__fengbaoEquipmentAssignment?.running) return { status: 'not-started' };
+  const task = { running: true, stopRequested: false, incremental: Boolean(options.incremental), message: '正在读取装备和居民…', completed: [], excluded: [], total: 0 };
   globalThis.__fengbaoEquipmentAssignment = task;
-  (async () => {
+  return (async () => {
+    const stopped = () => task.stopRequested || Boolean(coordinator?.stopRequested);
     let view;
     try {
       if (location.origin !== 'https://game.arkengine.me' || !/^\/shelter\/?$/.test(location.pathname)) throw new Error('请在自己的避难所页面使用');
-      if (globalThis.__fengbaoShelterAuto?.running || globalThis.__fengbaoWorkAssignment?.running ||
+      if (globalThis.__fengbaoShelterAuto?.running || (globalThis.__fengbaoWorkAssignment?.running && globalThis.__fengbaoWorkAssignment !== coordinator) ||
           globalThis.__fengbaoDormAssignment?.running || globalThis.__fengbaoResidentRename?.running) {
         throw new Error('其他避难所任务正在运行，请等待完成或先关闭托管');
       }
@@ -24,7 +25,7 @@ function startShelterEquipment(options) {
         return updated;
       }
       view = await request();
-      const plan = planShelterEquipment(view, options);
+      const plan = options.incremental ? planShelterEquipmentIncremental(view, options) : planShelterEquipment(view, options);
       task.total = plan.changes.length;
       task.excluded = plan.excluded;
       const context = shelterEquipmentContext(view);
@@ -38,11 +39,11 @@ function startShelterEquipment(options) {
       }
       const changes = plan.changes.filter(change => change.itemId !== null).concat(plan.changes.filter(change => change.itemId === null));
       for (const change of changes) {
-        if (task.stopRequested) break;
+        if (stopped()) break;
         // 每次提交前刷新并核对，防止旧面板计划覆盖玩家刚做的手动穿戴。
         view = await request();
         verify(view);
-        if (task.stopRequested) break;
+        if (stopped()) break;
         const model = shelterEquipmentModel(view);
         const resident = model.residents.get(change.residentId);
         const field = model.fields[change.slot];
@@ -62,7 +63,8 @@ function startShelterEquipment(options) {
         view = updated;
         task.completed.push(`${resident.name} · ${label}：${previous?.name ?? '未装备'} → ${item?.name ?? '未装备'}`);
       }
-      if (task.stopRequested) {
+      if (stopped()) {
+        task.stopRequested = true;
         task.message = `已停止分配，已确认 ${task.completed.length} 次穿戴操作，已完成的穿戴保留。`;
       } else {
         view = await request();
@@ -75,9 +77,12 @@ function startShelterEquipment(options) {
           plan.residents ? '当前装备已符合分配方案，无需调整。' : '没有可分配装备的在家成人。';
         task.message += `\n已跳过 ${plan.excluded.length} 人。游戏画面未更新时，请刷新查看。`;
       }
+      return { status: stopped() ? 'stopped' : 'completed' };
     } catch (error) {
       task.message = `装备分配已停止：${error.message}\n已确认 ${task.completed.length} 次穿戴操作；已执行的操作保留，结果未确认的请求不会自动重试。请检查游戏页面。`;
+      return { status: 'failed' };
     } finally {
+      task.message = `${options.incremental ? '增量调整' : '完整规划'}：${task.message}`;
       task.running = false;
     }
   })();

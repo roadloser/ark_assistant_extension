@@ -8,6 +8,8 @@
 </head>
 <body>
   <h1>一键安排</h1>
+  <label><input id="incremental-adjustment" type="checkbox" checked>增量调整</label>
+  <p class="hint">勾选：以当前分配为起点，只做必要调整。取消：完整规划。装备与安排共用此设置，自动保存。</p>
   <label for="strategy">安排策略<select id="strategy"><option value="production">产出优先（推荐）</option><option value="highest">最高基础属性优先</option></select></label>
   <p id="strategy-note" class="note">先把所有生产岗位填满，再按有效属性把高属性居民换到对口岗位，让总产出最大。电、粮、水的消耗只由已建房间和人口决定，废料长期溢出，不会为了收支把岗位空着。人手或房间不足时仍可能亏损。</p>
   <fieldset>
@@ -21,7 +23,7 @@
     <label><input id="train-luck" type="checkbox">允许安排幸运训练</label>
     <p class="hint">默认优先生产相关属性，不新增魅力、幸运训练。</p>
   </fieldset>
-  <p class="note">保留儿童、外出、倒下、事件房间居民、正在制作装备的工坊居民，以及未处于家庭冷却的宿舍居民。白天保留大门守卫；00:00–07:59 掠夺者不进大门，大门居民可参与生产，08:00 起恢复守卫；托管在午夜让未完成的大门救援先回原岗，08:00 再由同一居民重救，已回岗记录不阻塞居民或房间安排。跳过升级、施工、停电和事故中的房间，提交前再次检查状态；不会自动更换装备。</p>
+  <p class="note">保留儿童、外出、倒下、事件房间居民、正在制作装备的工坊居民，以及未处于家庭冷却的宿舍居民。白天保留大门守卫；00:00–07:59 掠夺者不进大门，大门居民可参与生产，08:00 起恢复守卫；托管在午夜让未完成的大门救援先回原岗，08:00 再由同一居民重救，已回岗记录不阻塞居民或房间安排。跳过升级、施工、停电和事故中的房间，提交前再次检查状态。先按所选模式分配装备，确认完成后再安排居民。</p>
   <p class="note">临时配对挂载期间，配对居民、宿舍暂移居民及其原岗位名额保留，不参与本次重排。</p>
   <details>
     <summary>房间整理排序（拖动手柄调整，自动保存）</summary>
@@ -61,6 +63,7 @@
   <p class="note">安排期间请勿手动调动居民或编辑房间。房间规划等待确认时，关闭面板不会执行，重开后可确认或取消；已确认的任务关闭面板后仍会继续。</p>
   <script src="room-planner.js"></script>
   <script src="room-merge-settings.js"></script>
+  <script src="../shared/settings-storage.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

@@ -20,7 +20,8 @@ function* planWorkforcePrioritySteps(view, model) {
       phaseModel.reserved = room => model.reserved(room) + (occupied.get(room.id) ?? 0);
     }
     const planned = model.options.strategy === 'highest'
-      ? planWorkforceHighest(phaseView, model.options, phaseModel).assignments
+      ? model.options.incremental ? planWorkforceHighestIncremental(phaseView, phaseModel)
+        : planWorkforceHighest(phaseView, model.options, phaseModel).assignments
       : yield* planWorkforceProductionSteps(phaseView, phaseModel);
     for (const assignment of planned) {
       assignments.push(assignment);

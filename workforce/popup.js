@@ -6,7 +6,9 @@ const strategy = document.querySelector('#strategy');
 const trainCharisma = document.querySelector('#train-charisma');
 const trainLuck = document.querySelector('#train-luck');
 const reassignTraining = document.querySelector('#reassign-training');
-const controls = [strategy, trainCharisma, trainLuck, reassignTraining];
+const incremental = document.querySelector('#incremental-adjustment');
+const modeSettings = bindPersistentSettings('shelter-assignment-mode', ['incremental-adjustment']);
+const controls = [strategy, trainCharisma, trainLuck, reassignTraining, incremental];
 let tabId, polling, submitting = false;
 const orderList = document.querySelector('#room-order');
 const roomOptions = shelterRoomOrder();
@@ -69,7 +71,7 @@ function trainingTotalThreshold() {
   } catch { return 40; }
 }
 function options() {
-  return { strategy: strategy.value, trainCharisma: trainCharisma.checked, trainLuck: trainLuck.checked, reassignTraining: reassignTraining.checked, minTrainingTotal: trainingTotalThreshold() };
+  return { strategy: strategy.value, trainCharisma: trainCharisma.checked, trainLuck: trainLuck.checked, reassignTraining: reassignTraining.checked, minTrainingTotal: trainingTotalThreshold(), incremental: incremental.checked };
 }
 function applyOptions(value) {
   if (['production', 'highest'].includes(value?.strategy)) strategy.value = value.strategy;
@@ -93,14 +95,15 @@ async function refresh() {
   clearTimeout(polling);
   const [injection] = await chrome.scripting.executeScript({ target: { tabId }, func: () => ({
     task: globalThis.__fengbaoWorkAssignment ?? null,
+    equipmentMessage: globalThis.__fengbaoEquipmentAssignment?.message ?? '',
     mounted: Boolean(globalThis.__fengbaoDormAssignment?.monitoring) ||
       [...(globalThis.__fengbaoShelterAuto?.parentReturns ?? []), ...(globalThis.__fengbaoShelterAuto?.incidentSnapshot ?? [])].some(entry => entry.status === 'waiting'),
     busy: globalThis.__fengbaoShelterAuto?.running ? '一键托管正在运行，请先在托管页关闭后再手动操作。' :
-      globalThis.__fengbaoEquipmentAssignment?.running ? '装备分配正在运行，请等待完成。' :
+      globalThis.__fengbaoEquipmentAssignment?.running && globalThis.__fengbaoWorkAssignment?.phase !== 'equipment' ? '装备分配正在运行，请等待完成。' :
       globalThis.__fengbaoDormAssignment?.running ? '宿舍安排正在运行，请等待完成。' :
       globalThis.__fengbaoResidentRename?.running ? '居民改名正在运行，请等待完成。' : ''
   }) });
-  const { task, busy, mounted } = injection.result;
+  const { task, busy, mounted, equipmentMessage } = injection.result;
   const running = Boolean(task?.running);
   document.querySelector('#room-confirmation').hidden = !task?.pendingRoomConfirmation;
   document.querySelector('#confirm-rooms').disabled = !task?.pendingRoomConfirmation || submitting;
@@ -112,8 +115,12 @@ async function refresh() {
   stop.textContent = running && task.stopRequested ? '正在停止…' : '停止居民安排';
   controls.forEach(control => { control.disabled = submitting || running; });
   roomMergeSettings.controls.forEach(control => { control.disabled = submitting || running; });
-  if (running && task.options) { applyOptions(task.options); describeStrategy(); }
-  status.textContent = busy || task?.message || '选择策略和训练选项后安排居民，也可整理房间。';
+  if (running && task.options) {
+    applyOptions(task.options);
+    incremental.checked = task.options.incremental;
+    describeStrategy();
+  }
+  status.textContent = busy || (running && task.phase === 'equipment' ? `先分配装备：${equipmentMessage || task.message}` : task?.message) || '选择策略和训练选项后安排居民，也可整理房间。';
   const rates = document.querySelector('#rates');
   const longTermRates = document.querySelector('#long-term-rates');
   const guardStatus = document.querySelector('#guard-status');
@@ -167,7 +174,10 @@ async function refresh() {
 }
 controls.forEach(control => control.addEventListener('change', () => {
   describeStrategy();
-  try { localStorage.setItem('fengbao-workforce-options', JSON.stringify(options())); } catch { /* 不影响本次安排。 */ }
+  try {
+    const { incremental: mode, ...saved } = options();
+    localStorage.setItem('fengbao-workforce-options', JSON.stringify(saved));
+  } catch { /* 不影响本次安排。 */ }
 }));
 function lockActions() {
   submitting = true;
@@ -177,12 +187,17 @@ function lockActions() {
 }
 start.addEventListener('click', async () => {
   if (start.disabled) return;
-  const selected = options();
-  if (!confirm(`确定一键安排居民吗？\n策略：${selected.strategy === 'production' ? '产出优先' : '最高基础属性优先'}。\n训练门槛：基础属性总和达到 ${selected.minTrainingTotal} 才安排训练；低于门槛安排生产。\n魅力训练：${selected.trainCharisma ? '允许' : '不新增'}；幸运训练：${selected.trainLuck ? '允许' : '不新增'}。\n${selected.reassignTraining ? '原训练室居民也参与重新安排。' : '原训练室居民保留原处。'}\n已执行的调动不会自动恢复。`)) return;
+  const selected = { ...options(), equipmentFirst: true };
+  if (!confirm(`确定先分配装备，再安排居民吗？\n方式：${selected.incremental ? '增量调整' : '完整规划'}。\n策略：${selected.strategy === 'production' ? '产出优先' : '最高基础属性优先'}。\n训练门槛：基础属性总和达到 ${selected.minTrainingTotal} 才安排训练；低于门槛安排生产。\n魅力训练：${selected.trainCharisma ? '允许' : '不新增'}；幸运训练：${selected.trainLuck ? '允许' : '不新增'}。\n${selected.reassignTraining ? '原训练室居民也参与重新安排。' : '原训练室居民保留原处。'}\n已执行的调动不会自动恢复。`)) return;
   lockActions();
-  status.textContent = '正在计算安排…';
+  status.textContent = '正在先分配装备…';
   try {
-    await chrome.scripting.executeScript({ target: { tabId }, files: ['shared/resident-priority.js', 'workforce/planner.js', 'workforce/priority-planner.js', 'workforce/runner.js'] });
+    await modeSettings.save();
+    await chrome.scripting.executeScript({ target: { tabId }, files: [
+      'shared/resident-priority.js', 'equipment/planner.js',
+      'equipment/incremental-planner.js', 'equipment/runner.js', 'workforce/planner.js',
+      'workforce/incremental-planner.js', 'workforce/priority-planner.js', 'workforce/equipment-stage.js', 'workforce/runner.js'
+    ] });
     await chrome.scripting.executeScript({ target: { tabId }, args: [selected], func: selected => { startWorkforce(selected); } });
     submitting = false;
     await refresh();
@@ -225,6 +240,7 @@ for (const [id, approved] of [['confirm-rooms', true], ['cancel-rooms', false]])
   });
 }
 (async () => {
+  await modeSettings.ready;
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab?.url || !/^https:\/\/game\.arkengine\.me\/shelter\/?(?:[?#]|$)/.test(tab.url)) {
     status.textContent = '请在自己的“避难所”页面打开此功能';

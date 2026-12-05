@@ -24,12 +24,12 @@ function workforceResourceAmount(state, key) {
   return null;
 }
 function workforceOptions(options = {}) {
-  const result = { strategy: 'production', trainCharisma: false, trainLuck: false, reassignTraining: false, minTrainingTotal: 40, ...options };
+  const result = { strategy: 'production', trainCharisma: false, trainLuck: false, reassignTraining: false, minTrainingTotal: 40, incremental: false, ...options };
   if (!Number.isInteger(result.minTrainingTotal) || result.minTrainingTotal < 1 || result.minTrainingTotal > 70) {
     throw new Error('训练总属性门槛必须为 1–70 的整数');
   }
   if (!['production', 'highest'].includes(result.strategy) ||
-      !['trainCharisma', 'trainLuck', 'reassignTraining'].every(key => typeof result[key] === 'boolean')) {
+      !['trainCharisma', 'trainLuck', 'reassignTraining', 'incremental'].every(key => typeof result[key] === 'boolean')) {
     throw new Error('居民安排选项无效');
   }
   return result;
@@ -503,17 +503,20 @@ function* planWorkforceProductionSteps(view, model) {
     }
     return { vector, production, efficiency, training, speed, stay: Number(worker.roomId === (room?.id ?? null)) };
   }));
-  const maxEfficiency = Math.max(1, ...values.map(row => Math.max(...row.map(value => value?.efficiency ?? 0))));
-  const maxSpeed = Math.max(1, ...values.map(row => Math.max(...row.map(value => value?.speed ?? 0))));
-  const columns = targets.flatMap((_, index) => Array(capacities[index]).fill(index)).concat(Array(workers.length).fill(empty));
-  const scores = values.map(row => columns.map(column => {
-    const value = row[column];
-    return !value ? -1e12 : value.production * (maxEfficiency * workers.length + 2) + value.efficiency +
-      (value.training + value.speed / (maxSpeed + 1) * 0.1) / (1000 * workers.length) + value.stay * 1e-9;
-  }));
-  yield tick('score');
-  const matched = matchWorkforceSlots(scores).map(column => columns[column]);
-  yield tick('match');
+  let matched;
+  if (!options.incremental) {
+    const maxEfficiency = Math.max(1, ...values.map(row => Math.max(...row.map(value => value?.efficiency ?? 0))));
+    const maxSpeed = Math.max(1, ...values.map(row => Math.max(...row.map(value => value?.speed ?? 0))));
+    const columns = targets.flatMap((_, index) => Array(capacities[index]).fill(index)).concat(Array(workers.length).fill(empty));
+    const scores = values.map(row => columns.map(column => {
+      const value = row[column];
+      return !value ? -1e12 : value.production * (maxEfficiency * workers.length + 2) + value.efficiency +
+        (value.training + value.speed / (maxSpeed + 1) * 0.1) / (1000 * workers.length) + value.stay * 1e-9;
+    }));
+    yield tick('score');
+    matched = matchWorkforceSlots(scores).map(column => columns[column]);
+    yield tick('match');
+  }
   function summarize(positions) {
     const result = { net: resources.map(key => base[key]), production: 0, efficiency: 0, training: 0, speed: 0, stay: 0 };
     positions.forEach((position, index) => {
@@ -561,7 +564,7 @@ function* planWorkforceProductionSteps(view, model) {
     });
   }
   const current = fromAssignments(workers.map(worker => ({ residentId: worker.id, roomId: worker.roomId })));
-  const previous = fromAssignments(planWorkforceHighest(view, options, model).assignments);
+  const previous = options.incremental ? null : fromAssignments(planWorkforceHighest(view, options, model).assignments);
   function fits(positions) {
     return capacities.every((capacity, room) => positions.filter(position => position === room).length <= capacity);
   }
@@ -643,9 +646,9 @@ function* planWorkforceProductionSteps(view, model) {
     return { positions, summary };
   }
   // 三个起点各自改派优化后只保留最好的一个（比较用同一套优先级），长线优化再从它继续。
-  let best = null;
+  let best = options.incremental ? { positions: workforceIncrementalSeed(current, capacities, empty) } : null;
   const seen = new Set();
-  for (const seed of [matched, current, previous]) if (fits(seed) && !seen.has(seed.join(','))) {
+  for (const seed of options.incremental ? [] : [matched, current, previous]) if (fits(seed) && !seen.has(seed.join(','))) {
     seen.add(seed.join(','));
     const candidate = yield* improve(seed);
     if (!best || better(rank(candidate.summary), rank(best.summary))) best = candidate;
@@ -837,13 +840,16 @@ function* planWorkforceProductionSteps(view, model) {
   // 在即时资源安全的起点上再做整套分配级的长线优化。每次只接受严格改善，
   // 这样电台全体心情增益会被所有消费者共享，而调去电台者的岗位损失也会一并计入。
   function* optimizeLongTerm(start) {
+    const search = options.incremental ? workforceIncrementalSearch(targets) : null;
     resetState(start);
     let longTerm = stateMetrics();
     for (let iteration = 0; iteration < iterationBudget; iteration++) {
       let improvement = null;
       const bestMetrics = Float64Array.from(longTerm);
       const consider = (index, destination, other = -1) => {
+        if (search && !search.allows(index, positions[index], destination, other)) return;
         evaluate(index, destination, other);
+        if (search && better(candidateMetrics, longTerm)) search.observe(index, positions[index], destination, other);
         if (better(candidateMetrics, bestMetrics)) {
           improvement = { index, destination, other };
           for (let metric = 0; metric < candidateMetrics.length; metric++) bestMetrics[metric] = candidateMetrics[metric];
@@ -861,6 +867,7 @@ function* planWorkforceProductionSteps(view, model) {
         }
       }
       if (!improvement) break;
+      search?.commit(improvement.index, positions[improvement.index], improvement.destination, improvement.other);
       commit(improvement.index, improvement.destination, improvement.other);
       longTerm = bestMetrics;
       yield tick('long');

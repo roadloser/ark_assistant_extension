@@ -1,6 +1,8 @@
 const settings = document.querySelector('#settings');
 const weapons = document.querySelector('#weapons');
 const outfits = document.querySelector('#outfits');
+const incremental = document.querySelector('#incremental-adjustment');
+const modeSettings = bindPersistentSettings('shelter-assignment-mode', ['incremental-adjustment']);
 const start = document.querySelector('#start');
 const stop = document.querySelector('#stop');
 const status = document.querySelector('#status');
@@ -21,7 +23,8 @@ async function refresh() {
   start.disabled = submitting || running || busy || (!weapons.checked && !outfits.checked);
   stop.disabled = !running || task.stopRequested;
   stop.textContent = running && task.stopRequested ? '正在停止…' : '停止';
-  weapons.disabled = outfits.disabled = submitting || running;
+  weapons.disabled = outfits.disabled = incremental.disabled = submitting || running;
+  if (running && typeof task.incremental === 'boolean') incremental.checked = task.incremental;
   status.textContent = task?.message ?? '选择装备类型后，点击一键分配。';
   if (busy && !running) status.textContent = '其他避难所任务正在运行，请等待完成或先在托管页关闭托管。';
   for (const [id, entries, title] of [
@@ -44,11 +47,12 @@ settings.addEventListener('submit', async event => {
   if (start.disabled || (!weapons.checked && !outfits.checked)) return;
   submitting = true;
   start.disabled = true;
-  weapons.disabled = outfits.disabled = true;
-  const options = { weapons: weapons.checked, outfits: outfits.checked };
+  weapons.disabled = outfits.disabled = incremental.disabled = true;
+  const options = { weapons: weapons.checked, outfits: outfits.checked, incremental: incremental.checked };
   status.textContent = '正在计算装备分配…';
   try {
-    await chrome.scripting.executeScript({ target: { tabId }, files: ['shared/resident-priority.js', 'equipment/planner.js', 'equipment/runner.js'] });
+    await modeSettings.save();
+    await chrome.scripting.executeScript({ target: { tabId }, files: ['shared/resident-priority.js', 'equipment/planner.js', 'equipment/incremental-planner.js', 'equipment/runner.js'] });
     await chrome.scripting.executeScript({ target: { tabId }, args: [options],
       func: options => { startShelterEquipment(options); } });
     submitting = false;
@@ -66,6 +70,7 @@ stop.addEventListener('click', async () => {
 });
 for (const input of [weapons, outfits]) input.addEventListener('change', () => { if (tabId !== undefined) refresh().catch(showError); });
 (async () => {
+  await modeSettings.ready;
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab?.url || !/^https:\/\/game\.arkengine\.me\/shelter\/?(?:[?#]|$)/.test(tab.url)) {
     status.textContent = '请在自己的“避难所”页面打开此功能';

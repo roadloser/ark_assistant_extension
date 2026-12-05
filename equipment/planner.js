@@ -101,12 +101,29 @@ function matchShelterOutfits(scores) {
   return assignment;
 }
 
-function planShelterEquipment(view, options = { weapons: true, outfits: true }) {
+// 完整规划和增量调整共用原服装评分，同分保留当前穿戴。
+function shelterOutfitScorer(model, count) {
+  const { production, rooms, gain, keys } = model;
+  const totalWeight = count + 1;
+  const combatWeight = (119 * count + 1) * totalWeight;
+  const jobWeight = (51 * count + 1) * combatWeight;
+  if (!Number.isSafeInteger((17 * jobWeight + 51 * combatWeight + 119 * totalWeight + 1) * count)) {
+    throw new Error('居民数量超出装备分配的计算范围');
+  }
+  return (resident, item) => {
+    const stat = production[rooms.get(resident.roomId)?.type];
+    const job = stat ? gain(resident, item, stat) : 0;
+    const battle = ['str', 'end', 'agi'].reduce((sum, key) => sum + gain(resident, item, key), 0);
+    const total = keys.reduce((sum, key) => sum + gain(resident, item, key), 0);
+    return job * jobWeight + battle * combatWeight + total * totalWeight + Number(resident.outfitId === (item?.id ?? null));
+  };
+}
+
+function planShelterEquipment(view, options = { weapons: true, outfits: true }, model = shelterEquipmentModel(view)) {
   if (typeof options.weapons !== 'boolean' || typeof options.outfits !== 'boolean' || (!options.weapons && !options.outfits)) {
     throw new Error('请至少选择武器或服装');
   }
-  const model = shelterEquipmentModel(view);
-  const { candidates, available, rooms, items, production, keys, gain, combat } = model;
+  const { candidates, available, rooms, items, combat } = model;
   const targets = candidates.map(resident => ({ residentId: resident.id, weaponId: resident.weaponId, outfitId: resident.outfitId }));
   const targetById = new Map(targets.map(target => [target.residentId, target]));
   if (options.outfits && candidates.length) {
@@ -114,22 +131,9 @@ function planShelterEquipment(view, options = { weapons: true, outfits: true }) 
     for (const group of shelterResidentPriorityGroups(candidates)) {
       const outfits = available.filter(item => item.slot === 'outfit' && !taken.has(item.id));
       const count = group.length;
-      // 总岗位属性优先，其次战斗属性、七项总加成；同分尽量保留当前穿戴。
-      const totalWeight = count + 1;
-      const combatWeight = (119 * count + 1) * totalWeight;
-      const jobWeight = (51 * count + 1) * combatWeight;
-      if (!Number.isSafeInteger((17 * jobWeight + 51 * combatWeight + 119 * totalWeight + 1) * count)) {
-        throw new Error('居民数量超出装备分配的计算范围');
-      }
-      const scores = group.map(resident => {
-        const stat = production[rooms.get(resident.roomId)?.type];
-        return [...outfits, ...new Array(count).fill(null)].map(item => {
-          const job = stat ? gain(resident, item, stat) : 0;
-          const battle = ['str', 'end', 'agi'].reduce((sum, key) => sum + gain(resident, item, key), 0);
-          const total = keys.reduce((sum, key) => sum + gain(resident, item, key), 0);
-          return job * jobWeight + battle * combatWeight + total * totalWeight + Number(resident.outfitId === (item?.id ?? null));
-        });
-      });
+      const score = shelterOutfitScorer(model, count);
+      const scores = group.map(resident => [...outfits, ...new Array(count).fill(null)]
+        .map(item => score(resident, item)));
       matchShelterOutfits(scores).forEach((column, index) => {
         const item = outfits[column];
         targetById.get(group[index].id).outfitId = item?.id ?? null;
