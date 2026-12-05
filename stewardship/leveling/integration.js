@@ -1,7 +1,10 @@
 function shelterLevelingOtherProtected(task, view) {
+  const positions = new Map(view.state.residents.map(resident => [resident.id, resident.roomId]));
   const ids = new Set([...(task.autoPairs ?? []).flatMap(pair => pair.ids),
     ...Object.keys(task.pendingDispatch ?? {}).map(Number),
-    ...(task.incidentSnapshot ?? []).map(entry => entry.residentId)]);
+    ...(task.incidentSnapshot ?? []).map(entry => entry.residentId),
+    ...(task.incidentRestore ?? []).filter(entry => positions.has(entry.residentId) &&
+      positions.get(entry.residentId) !== entry.roomId).map(entry => entry.residentId)]);
   for (const [id, at] of Object.entries(task.recentMoves ?? {})) if (at + 60000 > view.serverTime) ids.add(Number(id));
   for (const [id, until] of Object.entries(task.evictHoldUntil ?? {})) if (until > view.serverTime) ids.add(Number(id));
   return ids;
@@ -29,7 +32,7 @@ function initializeShelterCollection(task, options, context) {
     if (task.collectionOptions.mode === 'normal' && !task.collection.blocksRound()) await context.act({ type: 'collect_all' });
   };
   task.collection.afterIncidents = async () => {
-    if (task.collectionOptions.mode === 'leveling') await task.collection.runRound();
+    if (!context.stopped() && task.collectionOptions.mode === 'leveling') await task.collection.runRound();
     return !task.collection.blocksRound();
   };
   task.collection.beforeQuick = async () => {

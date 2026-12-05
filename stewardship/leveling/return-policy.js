@@ -5,8 +5,22 @@ function shelterLevelingReturnDeferred(runtime, view, entry) {
   return resident?.roomId === null && !shelterLevelingResidentReason(view, resident, runtime, true);
 }
 
+// 位置已确认、但当前房间有事件的临时居民保留记录，只暂缓此人的归岗。
+// 与休息区暂存区分：事件中的居民不能在轮末释放归岗记录。
+function shelterLevelingIncidentReturnDeferred(runtime, view, entry) {
+  if (entry.status !== 'waiting' || !['target', 'worker'].includes(entry.kind)) return false;
+  const resident = view.state.residents.find(item => item.id === entry.residentId);
+  if (!resident || resident.roomId !== entry.expectedRoomId) return false;
+  const room = view.state.rooms.find(item => item.id === resident.roomId);
+  return Boolean(room && workforceIncidentBlocksAutomation(room, view));
+}
+
+function shelterLevelingReturnCanWait(runtime, view, entry) {
+  return shelterLevelingReturnDeferred(runtime, view, entry) || shelterLevelingIncidentReturnDeferred(runtime, view, entry);
+}
+
 function shelterLevelingBlocksRound(runtime, view) {
-  return Boolean(runtime.pending) || runtime.entries.some(entry => entry.status === 'waiting' && !shelterLevelingReturnDeferred(runtime, view, entry));
+  return Boolean(runtime.pending) || runtime.entries.some(entry => entry.status === 'waiting' && !shelterLevelingReturnCanWait(runtime, view, entry));
 }
 
 function reportShelterLevelingReturns(runtime, context) {
@@ -16,6 +30,10 @@ function reportShelterLevelingReturns(runtime, context) {
   if (deferred.length) context.logQuiet('leveling:deferred-returns',
     '指定居民练级：' + deferred.map(entry => `${entry.name}#${entry.residentId} ${entry.note || '等待原岗恢复'}`).join('；') +
     '；本轮暂存休息区，继续处理后续房间；本轮结束仍无法归岗时交还普通安排。', 60000);
+  const incidentDeferred = runtime.entries.filter(entry => shelterLevelingIncidentReturnDeferred(runtime, view, entry));
+  if (incidentDeferred.length) context.logQuiet('leveling:incident-returns',
+    '指定居民练级：' + incidentDeferred.map(entry => `${entry.name}#${entry.residentId}`).join('、') +
+    ' 所在房间有事件，保留这些居民的归岗记录，其余目标继续收取。', 60000);
   if (runtime.blocksRound()) context.logQuiet('leveling:blocked-returns',
     '指定居民练级：' + (runtime.message || '等待临时调岗恢复或上次动作确认，本轮暂停收取') + '。', 60000);
 }

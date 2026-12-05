@@ -7,13 +7,11 @@ async function runShelterLevelingRound(runtime, context) {
     let view = context.getView();
     await runtime.reconcileSavedPositions(view);
     if (runtime.hasPending()) {
-      if (context.incidentsActive() && runtime.blocksRound()) { runtime.message = '事故处理中，保留练级归岗记录'; context.log(runtime.message); return; }
       const restored = await runtime.restore();
       reportShelterLevelingReturns(runtime, context);
       if (!restored && runtime.blocksRound()) return;
     }
     view = context.getView();
-    if (context.blocked()) { runtime.message = '事件归岗恢复处理中，等待后再练级'; context.log(`指定居民练级：${runtime.message}。`); return; }
     let selection = shelterLevelingSelection(view, runtime.options);
     const showTargets = () => {
       view = context.getView();
@@ -44,8 +42,8 @@ async function runShelterLevelingRound(runtime, context) {
     runtime.roundProgress = { total: roundRooms.length, processed: 0 };
     let pauseReason = '';
     for (const roundRoom of roundRooms) {
-      if (context.stopped() || context.blocked()) {
-        pauseReason = context.stopped() ? '托管正在关闭' : '事件归岗恢复处理中';
+      if (context.stopped()) {
+        pauseReason = '托管正在关闭';
         break;
       }
       showTargets();
@@ -117,7 +115,7 @@ async function runShelterLevelingRound(runtime, context) {
     showTargets();
     const stillEligible = selection.targets.filter(resident => !shelterLevelingResidentReason(view, resident, runtime));
     const unprocessedBeforeFallback = roundRooms.some(room => room.status === 'pending' || room.status === 'deferred');
-    if (!stillEligible.length && unprocessedBeforeFallback && !context.stopped() && !context.blocked() && !context.incidentsActive()) {
+    if (!stillEligible.length && unprocessedBeforeFallback && !context.stopped() && !context.incidentsActive()) {
       await runtime.restore();
       if (!runtime.blocksRound()) {
         const result = await context.act({ type: 'collect_all' }, 'leveling-fallback');

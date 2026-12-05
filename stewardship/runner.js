@@ -2835,7 +2835,10 @@ function startShelterAuto(intervalSeconds, recallEvents, dismissEnabled, dismiss
             const incidentRestoreComplete = !task.incidentRestore &&
               !task.incidentSnapshot?.some(entry => entry.status === 'waiting') &&
               !view.state.rooms.some(blockingIncident);
-            if (!incidentRestoreComplete || stopped()) break roundSteps;
+            if (!incidentRestoreComplete || stopped()) {
+              await task.collection.afterIncidents();
+              break roundSteps;
+            }
           } else {
             if (stopped()) break;
             await returnPairedParents();

@@ -45,7 +45,7 @@ function createShelterCollectionRuntime(options, context) {
     },
     hasPending() { return Boolean(this.pending) || this.entries.some(entry => entry.status === 'waiting'); },
     blocksRound() { return shelterLevelingBlocksRound(this, context.getView()); },
-    returnDeferred(entry, view) { return shelterLevelingReturnDeferred(this, view, entry); },
+    returnDeferred(entry, view) { return shelterLevelingReturnCanWait(this, view, entry); },
     protectedIds() {
       const ids = new Set(this.entries.filter(entry => entry.status === 'waiting').map(entry => entry.residentId));
       if (this.busy) for (const id of this.activeIds) ids.add(id);
